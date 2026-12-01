@@ -1,5 +1,6 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, onMounted, onUnmounted } from 'vue'
+import PdfFileActions from './PdfFileActions.vue'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { createExportSnapshot } from '../features/pdf/model.js'
 import { readImageRecord, loadDraft } from '../features/scanning/draftRepository.js'
@@ -14,7 +15,7 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 const busy = ref(false),
   error = ref(''),
-  url = ref(''),
+  blob = shallowRef(null),
   filename = ref('Dokuments.pdf'),
   scansOnly = ref(!props.confirmed),
   progress = ref('')
@@ -26,11 +27,12 @@ const service = createPdfService({
       processingJob,
     }),
 })
-const embeddedViewer = ref(navigator.pdfViewerEnabled === true)
-function clear() {
-  if (url.value) URL.revokeObjectURL(url.value)
-  url.value = ''
+const actions = ref(null)
+const delivering = ref(false)
+function goBack() {
+  if (!delivering.value && !actions.value?.dismissPreview()) emit('close')
 }
+defineExpose({ goBack })
 async function checkSource() {
   if (!props.frozen && (await loadDraft(props.session.id)).revision !== props.session.revision)
     throw new Error('Dokuments ir mainīts. Atveriet to atkārtoti.')
@@ -39,7 +41,7 @@ async function generate() {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  clear()
+  blob.value = null
   try {
     await checkSource()
     const snapshot = createExportSnapshot(props.session, props.documentId, {
@@ -56,7 +58,7 @@ async function generate() {
     await checkSource()
     if (disposed) return
     filename.value = snapshot.metadata.filename
-    url.value = URL.createObjectURL(result.blob)
+    blob.value = result.blob
   } catch (reason) {
     if (!disposed)
       error.value =
@@ -67,47 +69,33 @@ async function generate() {
     busy.value = false
   }
 }
-async function download(event, newTab = false) {
-  event.preventDefault()
-  try {
-    await checkSource()
-    if (newTab) window.open(url.value, '_blank', 'noopener,noreferrer')
-    else {
-      const link = document.createElement('a')
-      link.href = url.value
-      link.download = filename.value
-      link.click()
-    }
-  } catch (reason) {
-    event.preventDefault()
-    clear()
-    error.value = reason.message
-  }
-}
 onMounted(generate)
 onUnmounted(() => {
   disposed = true
   service.dispose()
-  clear()
+  blob.value = null
 })
 </script>
 <template>
   <v-dialog
     :model-value="true"
-    max-width="430"
+    class="mobile-pdf-overlay"
+    :persistent="delivering"
     aria-label="PDF eksports"
-    @update:model-value="!$event && emit('close')"
+    @update:model-value="!$event && goBack()"
   >
     <v-card class="saved-pdf-dialog"
       ><header>
         <h2>PDF eksports</h2>
-        <v-btn variant="text" aria-label="Aizvērt PDF" @click="emit('close')">Aizvērt</v-btn>
+        <v-btn variant="text" aria-label="Aizvērt PDF" :disabled="delivering" @click="goBack"
+          >Aizvērt</v-btn
+        >
       </header>
       <label
         ><input
           v-model="scansOnly"
           type="checkbox"
-          :disabled="busy || !confirmed"
+          :disabled="busy || delivering || !confirmed"
           @change="generate"
         />
         Tikai skenētās lapas</label
@@ -121,21 +109,15 @@ onUnmounted(() => {
         >
       </div>
       <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
-      <template v-if="url">
-        <iframe
-          v-if="embeddedViewer"
-          :src="`${url}#view=FitH`"
-          title="PDF priekšskatījums"
-          @error="embeddedViewer = false"
-        />
-        <a class="collection-download" :href="url" :download="filename" @click="download"
-          >Lejupielādēt PDF</a
-        ><a :href="url" target="_blank" rel="noopener noreferrer" @click="download($event, true)"
-          >Atvērt PDF jaunā cilnē</a
-        ></template
-      >
+      <PdfFileActions
+        v-if="blob"
+        ref="actions"
+        :blob="blob"
+        :filename="filename"
+        :verify="checkSource"
+        @busy="delivering = $event"
+      />
       <v-btn v-if="error" variant="tonal" :disabled="busy" @click="generate">Mēģināt vēlreiz</v-btn>
-      <p class="small-muted">PDF tiek izveidots no saglabātajām fotogrāfijām un atribūtiem.</p>
     </v-card>
   </v-dialog>
 </template>
@@ -152,10 +134,10 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
 }
-.saved-pdf-dialog iframe {
-  display: block;
-  width: 100%;
-  height: 40vh;
-  border: 0;
+.saved-pdf-dialog > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
 }
 </style>

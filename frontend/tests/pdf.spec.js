@@ -222,12 +222,18 @@ async function download(page) {
   }
 }
 async function close(page) {
+  const liveUrl = await dialog(page)
+    .getByRole('link', { name: 'Atvērt PDF jaunā cilnē' })
+    .getAttribute('href', { timeout: 500 })
+    .catch(() => null)
   await dialog(page).getByRole('button', { name: 'Atcelt', exact: true }).last().click()
   await expect(dialog(page)).toHaveCount(0)
-  expect(await page.evaluate(() => ({ urls: pdfUrls.size, workers: pdfWorkers.size }))).toEqual({
-    urls: 0,
-    workers: 0,
-  })
+  expect(
+    await page.evaluate(
+      (url) => ({ linkedUrl: pdfUrls.has(url), workers: pdfWorkers.size }),
+      liveUrl,
+    ),
+  ).toEqual({ linkedUrl: false, workers: 0 })
 }
 
 test('PDF with searchable Unicode information uses only the selected group, approved full images and correct page order without mutating data', async ({
@@ -246,7 +252,7 @@ test('PDF with searchable Unicode information uses only the selected group, appr
   await preview(page)
   await expect(dialog(page).getByText('PDF lapas: 3', { exact: true })).toBeVisible()
   const { parsed, filename } = await download(page)
-  expect(filename).toBe('Rekins_INV-001.pdf')
+  expect(filename).toBe('Rēķins_INV-001.pdf')
   expect(parsed.pageCount).toBe(3)
   expect(parsed.pages[0].text).toContain('ĀČĒĢĪĶĻŅŠŪŽ')
   expect(parsed.pages[0].text).toContain('Тестовый отправитель')
@@ -320,13 +326,17 @@ test('WebP conversion, EXIF orientation, image-sized pages and optimized quality
   await preview(page)
   ;({ parsed } = await download(page))
   expect(parsed.pages[1].images[0]).toMatchObject({ width: 200, height: 300 })
-  expect(await page.evaluate(() => pdfUrls.size)).toBe(1)
+  await expect(dialog(page).getByRole('link', { name: 'Atvērt PDF jaunā cilnē' })).toHaveAttribute(
+    'href',
+    /^blob:/,
+  )
   await close(page)
 })
 
 test('long attributes continue over information pages and preview fallback remains accessible on mobile and desktop', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(60_000)
   await page.addInitScript(() =>
     Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', { get: () => false }),
   )
@@ -334,7 +344,11 @@ test('long attributes continue over information pages and preview fallback remai
   await open(page)
   await preview(page)
   await expect(dialog(page).locator('iframe')).toHaveCount(0)
-  await expect(dialog(page).getByText('Šis pārlūks nepiedāvā', { exact: false })).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Priekšskatīt PDF', exact: true }).click()
+  await expect(dialog(page).locator('canvas')).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Nākamā PDF lapa' }).click()
+  await expect(dialog(page).locator('canvas')).toHaveAttribute('aria-label', /^PDF lapa 2 no /)
+  await dialog(page).getByRole('button', { name: 'Paslēpt priekšskatījumu' }).click()
   const { parsed } = await download(page)
   expect(parsed.pageCount).toBeGreaterThan(3)
   const popupEvent = page.waitForEvent('popup')

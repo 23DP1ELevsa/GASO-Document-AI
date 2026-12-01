@@ -5,7 +5,7 @@ const props = defineProps({ active: Boolean, progress: Object })
 defineEmits(['cancel'])
 const statuses = {
   preparing: 'Sagatavo fotoattēlus…',
-  waiting: 'AI analizē dokumentu…',
+  waiting: 'Atpazīst dokumentu…',
   processing: 'Apstrādā atrastos datus…',
   saving: 'Sagatavo rezultātu…',
 }
@@ -24,7 +24,6 @@ const measured = computed(() => props.progress?.phase === 'preparing' && props.p
     <v-card class="ai-progress-card" role="status" aria-live="polite" aria-busy="true">
       <span class="ai-orbit"><AppIcon name="sparkles" :size="32" /></span>
       <h2 id="ai-status">{{ status }}</h2>
-      <p>Dokuments tiek apstrādāts. Tas var aizņemt ilgāku laiku.</p>
       <v-progress-linear
         :indeterminate="!measured"
         :model-value="measured ? (progress.completed / progress.total) * 100 : undefined"
@@ -49,10 +48,10 @@ const measured = computed(() => props.progress?.phase === 'preparing' && props.p
   margin-bottom: max(24px, env(safe-area-inset-bottom));
 }
 .ai-progress-card {
-  padding: 32px 24px 20px;
+  padding: 20px 16px 12px;
   text-align: center;
-  border-radius: 26px !important;
-  gap: 18px;
+  border-radius: 8px !important;
+  gap: 12px;
 }
 .ai-progress-card h2 {
   font-size: 19px;

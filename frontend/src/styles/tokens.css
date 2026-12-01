@@ -14,16 +14,16 @@
   --space-12: 12px;
   --space-16: 16px;
   --space-24: 24px;
-  --radius-control: 12px;
-  --radius-card: 16px;
+  --radius-control: 8px;
+  --radius-card: 8px;
   --radius-dialog: 24px;
   --icon-small: 16px;
   --icon-size: 20px;
   --icon-nav: 22px;
-  --touch-size: 44px;
+  --touch-size: 48px;
   --primary-button-height: 48px;
-  --header-height: 64px;
-  --shell-width: 430px;
+  --header-height: 56px;
+  --shell-width: 480px;
   --dialog-width: 430px;
 }
 .v-theme--light {

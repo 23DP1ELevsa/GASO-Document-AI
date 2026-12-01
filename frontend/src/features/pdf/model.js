@@ -46,9 +46,6 @@ export function safeFilename(value, fallback = 'Dokuments') {
       ...String(text)
         .trim()
         .normalize('NFC')
-        .replace(/[āčēģīķļņšūžĀČĒĢĪĶĻŅŠŪŽ]/g, (letter) =>
-          letter.normalize('NFD').replace(/\p{M}/gu, ''),
-        )
         .replace(
           /[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
           '_',
@@ -83,18 +80,8 @@ export function createExportSnapshot(session, documentId, rawOptions = {}) {
   const values = plan.confirmed ? plan.information : {}
   const fallback = `Dokuments_${documentId}`
   const type = grouping.types[values.document_type] || 'Dokuments'
-  const filenameTypes = {
-    invoice: 'Rekins',
-    contract: 'Ligums',
-    application: 'Iesniegums',
-    insurance_document: 'Apdrosinasanas_dokuments',
-    delivery_note: 'Pavadzime',
-  }
   const identifier = values.document_number || values.document_title || values.issue_date
-  const filename = safeFilename(
-    identifier ? `${filenameTypes[values.document_type] || 'Dokuments'}_${identifier}` : fallback,
-    fallback,
-  )
+  const filename = safeFilename(identifier ? `${type}_${identifier}` : fallback, fallback)
   const keys = [
     ...new Set([
       'document_title',

@@ -2,10 +2,6 @@ import { analyzePages } from '../src/features/documents/analysis.js'
 import { expect } from '@playwright/test'
 export async function goStep(page, number) {
   const names = ['Foto', 'Lapas', 'Dati', 'PDF']
-  if (await page.locator('.completion-card').isVisible()) {
-    if (number === 4) return
-    await page.getByRole('button', { name: 'Atpakaļ', exact: true }).first().click()
-  }
   const button = page
     .getByRole('navigation', { name: 'Dokumenta sagatavošanas soļi' })
     .getByRole('button', { name: new RegExp('^' + names[number - 1]) })

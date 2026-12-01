@@ -42,13 +42,15 @@ async function login(page, user, password = 'sintetiska-parole-123') {
   await page.getByRole('textbox', { name: 'Darba e-pasts' }).fill(user.email)
   await page.getByLabel('Parole', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Pieslēgties' }).click()
-  await expect(page.getByRole('link', { name: 'Mans profils' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible({ timeout: 20_000 })
 }
 
 async function logout(page) {
   await page.goto('/#/profile')
   await page.getByRole('button', { name: 'Izrakstīties' }).click()
-  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({
+    timeout: 20_000,
+  })
 }
 
 test('account changes isolate drafts, queue and preferences and abort active sync', async ({
@@ -134,7 +136,9 @@ test('real Laravel cookies restore the session and protect writes with CSRF', as
   )
   test.setTimeout(120_000)
   await page.goto('/#/profile')
-  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({
+    timeout: 20_000,
+  })
   const missing = await page.evaluate(async () => {
     const response = await fetch('/api/auth/register', {
       method: 'POST',
@@ -159,7 +163,7 @@ test('real Laravel cookies restore the session and protect writes with CSRF', as
   await page.getByLabel('Parole', { exact: true }).fill(password)
   await page.getByLabel('Paroles apstiprinājums', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Izveidot kontu' }).click()
-  await expect(page.getByRole('link', { name: 'Mans profils' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible({ timeout: 30_000 })
   expect(
     (await context.cookies()).some((cookie) => cookie.httpOnly && cookie.name.endsWith('_session')),
   ).toBe(true)
@@ -185,7 +189,9 @@ test('real Laravel cookies restore the session and protect writes with CSRF', as
   expect(denied).toBe(419)
   await logout(page)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({
+    timeout: 20_000,
+  })
   await login(page, { email }, password)
 })
 

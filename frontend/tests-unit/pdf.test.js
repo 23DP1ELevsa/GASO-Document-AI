@@ -14,6 +14,7 @@ import {
 import { prepareExport, verifyExport } from '../src/features/pdf/snapshot.js'
 import { preparePdfImage, rasterSize, jpegOrientation } from '../src/features/pdf/image.js'
 import { createPdfService } from '../src/features/pdf/pdfService.js'
+import { nativePdfName, validatePdf } from '../src/features/pdf/fileDelivery.js'
 import {
   migrateGrouping,
   createDocument,
@@ -62,12 +63,28 @@ async function generate(snapshot, images, overrides = {}) {
 test('PDF options and filenames are bounded, Unicode-safe and reject invalid settings and reserved Windows names', () => {
   assert.throws(() => pdfOptions({ quality: 'bad' }), { code: 'options' })
   assert.throws(() => pdfOptions({ includeInformation: 'yes' }), { code: 'options' })
-  assert.equal(safeFilename('Rēķins INV/001:*?'), 'Rekins_INV_001___.pdf')
+  assert.equal(safeFilename('Rēķins INV/001:*?'), 'Rēķins_INV_001___.pdf')
   assert.equal(safeFilename('CON'), 'Dokuments_CON.pdf')
   assert.equal(safeFilename('  ..Тестовый документ.pdf  '), 'Тестовый_документ.pdf')
   assert.equal(safeFilename(''), 'Dokuments.pdf')
   assert.ok([...safeFilename('a'.repeat(300))].length <= 114)
   assert.doesNotMatch(safeFilename('../evil\u202e/name'), /[\\/\u202e]/)
+  assert.equal(nativePdfName('  ../Rēķins ĀČĒ.pdf'), 'Rēķins_ĀČĒ.pdf')
+  assert.ok(Buffer.byteLength(nativePdfName('Ē'.repeat(200))) <= 220)
+})
+test('delivery accepts generated PDF bytes and rejects mislabeled and truncated content', async () => {
+  const saved = session()
+  const snap = createExportSnapshot(saved, saved.documents[0].id, { includeInformation: false })
+  const images = { a: await image('white'), b: await image('black') }
+  const result = await generate(snap, images)
+  await validatePdf(new Blob([result.bytes], { type: 'application/pdf' }))
+  await assert.rejects(validatePdf(new Blob(['<html>'], { type: 'application/pdf' })), {
+    code: 'invalidFile',
+  })
+  await assert.rejects(validatePdf(new Blob(['%PDF-1.7'], { type: 'application/pdf' })), {
+    code: 'invalidFile',
+  })
+  await assert.rejects(validatePdf(new Blob([result.bytes])), { code: 'invalidFile' })
 })
 test('an export snapshot contains only its group and current confirmed values; automatic suggestions never enter PDF rows', () => {
   let s = session(),
@@ -86,7 +103,7 @@ test('an export snapshot contains only its group and current confirmed values; a
     result: { attributes: { total_amount: '999999.99', sender: 'Wrong suggestion' } },
   }
   const snapshot = createExportSnapshot(s, id)
-  assert.equal(snapshot.metadata.filename, 'Rekins_SYN-001.pdf')
+  assert.equal(snapshot.metadata.filename, 'Rēķins_SYN-001.pdf')
   assert.equal(
     snapshot.metadata.rows.find((row) => row.key === 'sender').value,
     'Тестовый отправитель',

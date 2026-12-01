@@ -521,7 +521,7 @@ test('saved images stay private offline and reopen without entering service-work
   })
   for (const path of cachePaths)
     expect(path).toMatch(
-      /^\/(?:index\.html|assets\/[^/]+\.(?:js|css|woff2|ttf)|icons\/[^/]+\.png|icon\.svg|manifest\.webmanifest)$/,
+      /^\/(?:index\.html|assets\/[^/]+\.(?:js|mjs|css|woff2|ttf)|icons\/[^/]+\.png|icon\.svg|manifest\.webmanifest)$/,
     )
   await navigate(page, 'Dokumenti')
   await expect(page.getByTestId('draft-card')).toHaveCount(1)

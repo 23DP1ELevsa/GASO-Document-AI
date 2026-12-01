@@ -23,7 +23,7 @@ export default {
   nav: {
     login: 'Pieslēgties',
     register: 'Reģistrēties',
-    profile: 'Mans profils',
+    profile: 'Profils',
     back: 'Atpakaļ',
     document: 'Dokuments',
     collections: 'Komplekti',

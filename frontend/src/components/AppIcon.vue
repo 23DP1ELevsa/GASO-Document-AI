@@ -41,6 +41,8 @@ import {
   EyeOff,
   Circle,
   CircleCheck,
+  Share2,
+  Search,
 } from '@lucide/vue'
 defineProps({
   name: { type: String, required: true },
@@ -88,6 +90,8 @@ const icons = {
   eyeOff: EyeOff,
   circle: Circle,
   circleCheck: CircleCheck,
+  share: Share2,
+  search: Search,
 }
 </script>
 

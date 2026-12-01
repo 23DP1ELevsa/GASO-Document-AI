@@ -81,9 +81,6 @@ function add() {
       Dokuments ir mainīts. Pārbaudiet datus pirms apstiprināšanas.
     </p>
     <p v-if="confirmed" class="review-status" role="status">Informācija apstiprināta</p>
-    <p v-else-if="!readOnly" class="small-muted">
-      Pārskatiet datus. Labojiet tikai to, kas nav pareizs.
-    </p>
     <dl class="compact-attributes">
       <div
         v-for="field in fields"
@@ -92,7 +89,25 @@ function add() {
         :class="{ editing: editing === field.key && !readOnly }"
         :data-field="field.key"
       >
-        <dt>{{ field.label }}</dt>
+        <dt>
+          <span>{{ field.label }}</span>
+          <span
+            v-if="!readOnly && editing !== field.key"
+            class="status-chip"
+            :class="{
+              'status-success': confirmed && field.value != null,
+              'status-muted': field.value == null,
+            }"
+          >
+            {{
+              field.value == null || field.value === 'unknown'
+                ? 'Nav atrasts'
+                : confirmed
+                  ? 'Pārbaudīts'
+                  : 'Pārbaudiet'
+            }}
+          </span>
+        </dt>
         <dd>
           <template v-if="editing !== field.key || readOnly">
             <div class="attribute-value">
@@ -214,23 +229,25 @@ function add() {
   overflow-wrap: anywhere;
 }
 .compact-attributes {
-  margin: 16px 0;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: rgb(var(--v-theme-surface));
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
 }
 .compact-attribute {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  padding: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.compact-attribute:last-child {
-  border-bottom: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
 }
 .compact-attribute dt {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
   color: var(--muted);
   font-size: var(--text-small);
 }
@@ -272,7 +289,7 @@ function add() {
 }
 .review-extra summary,
 .review-sources summary {
-  min-height: 44px;
+  min-height: 48px;
   padding: 12px 0;
   cursor: pointer;
 }
@@ -284,14 +301,5 @@ function add() {
   margin-bottom: var(--space-8);
   background: var(--soft);
   border-radius: var(--radius-control);
-}
-.compact-attribute.editing {
-  grid-template-columns: minmax(0, 1fr);
-}
-@container (max-width: 24rem) {
-  .compact-attribute {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
 }
 </style>

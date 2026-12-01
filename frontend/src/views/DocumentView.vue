@@ -23,6 +23,7 @@ const saved = shallowRef(null),
   loading = ref(true),
   error = ref(''),
   pdf = ref(false),
+  pdfDialog = ref(null),
   preview = shallowRef(null),
   trigger = shallowRef(null),
   editable = ref(false),
@@ -91,7 +92,9 @@ async function load() {
   }
 }
 function goBack() {
-  router.push(
+  const { back } = router.options.history.state
+  if (typeof back === 'string' && !back.startsWith('/document/')) return router.back()
+  return router.replace(
     frozen.value
       ? { name: 'collections', query: { collection: route.query.collection } }
       : route.query.from === 'scan'
@@ -122,7 +125,7 @@ watch(() => route.fullPath, load, { immediate: true })
 function deviceBack(event) {
   event.preventDefault()
   if (preview.value) preview.value = null
-  else if (pdf.value) pdf.value = false
+  else if (pdf.value) pdfDialog.value?.goBack()
   else goBack()
 }
 onMounted(() => window.addEventListener('gaso:back', deviceBack))
@@ -199,6 +202,7 @@ onUnmounted(() => {
     />
     <SavedDocumentPdf
       v-if="pdf && item"
+      ref="pdfDialog"
       :session="saved"
       :document-id="item.id"
       :frozen="frozen"

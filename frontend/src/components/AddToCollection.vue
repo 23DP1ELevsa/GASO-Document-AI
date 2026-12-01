@@ -54,7 +54,12 @@ async function add() {
       >Apskatīt komplektu</RouterLink
     >
     <p v-if="error && !open" role="alert">{{ error }}</p>
-    <v-dialog v-model="open" :persistent="saving" aria-label="Pievienot komplektam">
+    <v-dialog
+      v-model="open"
+      class="collection-assignment-dialog"
+      :persistent="saving"
+      aria-label="Pievienot komplektam"
+    >
       <v-card class="collection-dialog app-dialog"
         ><h2>Pievienot komplektam</h2>
         <label

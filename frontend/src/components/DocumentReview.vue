@@ -9,6 +9,7 @@ const props = defineProps({
   disabled: Boolean,
   aiConsent: Boolean,
   aiFailed: Boolean,
+  showRecognize: Boolean,
 })
 const emit = defineEmits(['consent', 'select', 'preview', 'recognize', 'change'])
 const information = ref(null)
@@ -51,11 +52,7 @@ const documents = computed(() => props.session.documents.filter((item) => item.p
     >
     <component :is="document.analysis ? 'details' : 'div'" class="bordered-card analysis-choice">
       <summary v-if="document.analysis">Analizēt atkārtoti</summary>
-      <h3>AI dokumenta analīze</h3>
-      <p>
-        Šī dokumenta fotoattēli tiks nosūtīti OpenAI. Izmantojiet tikai dokumentus, kuru nosūtīšana
-        ir atļauta.
-      </p>
+      <h3>Atrast svarīgos datus</h3>
       <label class="analysis-consent"
         ><input
           type="checkbox"
@@ -64,9 +61,13 @@ const documents = computed(() => props.session.documents.filter((item) => item.p
           @change="emit('consent', $event.target.checked)"
         />Piekrītu šī dokumenta fotoattēlu nosūtīšanai OpenAI.</label
       >
-      <v-btn color="primary" :disabled="disabled || !aiConsent" @click="emit('recognize')">{{
-        document.analysis ? 'Analizēt atkārtoti' : 'Analizēt dokumentu'
-      }}</v-btn>
+      <v-btn
+        v-if="showRecognize"
+        color="primary"
+        :disabled="disabled || !aiConsent"
+        @click="emit('recognize')"
+        >{{ document.analysis ? 'Analizēt atkārtoti' : 'Analizēt dokumentu' }}</v-btn
+      >
       <p v-if="aiFailed" role="status">
         Varat aizpildīt informāciju manuāli vai saglabāt tikai skenējumu.
       </p>

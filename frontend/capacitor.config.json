@@ -2,13 +2,17 @@
   "appId": "lv.gaso.documentai.prototype",
   "appName": "GASO Document AI",
   "webDir": "dist",
+  "server": {
+    "url": "http://localhost:5173",
+    "cleartext": true
+  },
   "plugins": {
     "SystemBars": {
       "insetsHandling": "css",
       "initialViewportFitValueHint": "cover"
     },
     "SplashScreen": {
-      "launchAutoHide": false,
+      "launchAutoHide": true,
       "backgroundColor": "#F5F7FB",
       "androidSplashResourceName": "splash",
       "showSpinner": false

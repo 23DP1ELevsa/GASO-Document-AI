@@ -41,6 +41,11 @@ export default {
   privacy:
     'PDF izveido tikai šajā ierīcē. Skenētās lapas ir attēli; tajās nav meklējama OCR teksta slāņa.',
   errors: {
+    invalidFile: 'Sagatavotais fails nav derīgs PDF.',
+    file: 'Neizdevās piekļūt PDF failam. Pārbaudiet brīvo vietu vai izvēlieties citu mapi.',
+    noViewer: 'Ierīcē nav lietotnes PDF atvēršanai. Izmantojiet priekšskatījumu.',
+    noShare: 'Šajā ierīcē vai pārlūkā PDF kopīgošana nav pieejama.',
+    shareFailed: 'Neizdevās kopīgot PDF. Mēģiniet vēlreiz.',
     options: 'Pārbaudiet PDF eksporta iestatījumus.',
     busy: 'Sagaidiet pašreizējās darbības pabeigšanu.',
     empty: 'Dokumentam nav lapu. Pievienojiet vismaz vienu lapu.',

@@ -9,7 +9,7 @@ import {
   onMounted,
   onUnmounted,
 } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import ScanPageCard from '../components/ScanPageCard.vue'
 import ImagePreviewDialog from '../components/ImagePreviewDialog.vue'
@@ -58,6 +58,7 @@ const pdfDocumentId = ref(null),
   pdfTrigger = shallowRef(null),
   documentGroups = ref(null)
 const pdfInitial = ref(null)
+const pdfDialog = ref(null)
 function openPdf(id, trigger, scansOnly = false) {
   if (locked.value) return
   pdfTrigger.value = trigger
@@ -95,10 +96,16 @@ const ocr = { running: ref(false), saveError: ref(null) }
 const languages = ref([])
 const transitioning = ref(false),
   recognizing = ref(false),
-  saveFailed = ref(false)
+  saveFailed = ref(false),
+  photographing = ref(false)
 const locked = computed(
   () =>
-    busy.value || ocr.running.value || recognizing.value || transitioning.value || pdfBusy.value,
+    busy.value ||
+    ocr.running.value ||
+    recognizing.value ||
+    transitioning.value ||
+    pdfBusy.value ||
+    photographing.value,
 )
 const step = ref(1),
   multiple = ref(false),
@@ -279,6 +286,18 @@ async function leaveScan(navigate) {
 function home() {
   return leaveScan(() => router.push({ name: 'home' }))
 }
+onBeforeRouteLeave(async () => {
+  if (!locked.value && !dirty.value) return true
+  if (locked.value) return false
+  try {
+    if (pages.value.length || active.value?.revision) await session.save()
+    return true
+  } catch (reason) {
+    saveFailed.value = true
+    error.value = t('scan.errors.' + errorCode(reason))
+    return false
+  }
+})
 async function viewCurrent() {
   if (locked.value || !currentDocument.value) return
   try {
@@ -303,6 +322,8 @@ async function reviewDocument(id) {
 const camera = ref(null),
   gallery = ref(null),
   replacement = ref(null)
+const capturePanel = ref(null)
+const galleryEntry = route.query.source === 'gallery'
 const selectedPage = shallowRef(null),
   error = ref(''),
   success = ref('')
@@ -386,25 +407,27 @@ async function analyzeDocument(id) {
   selectedDocumentId.value = id
   await go(3)
 }
-async function selected(event, replacing = false) {
+function selected(event, replacing = false) {
   if (locked.value) return
   const files = Array.from(event.target.files || [])
   event.target.value = ''
-  if (!files.length) {
-    replacementId = null
-    return
-  }
-  clearMessages()
-  const result = await session.addFiles(files, replacing ? replacementId : null)
+  const id = replacing ? replacementId : null
   replacementId = null
+  if (files.length) return importPages(files, id)
+}
+async function importPages(files, replaced = null, keepCapturing = false) {
+  clearMessages()
+  const result = await session.addFiles(files, replaced)
   if (result.errors.length)
     error.value = [...new Set(result.errors)].map((code) => t(`scan.errors.${code}`)).join(' ')
   if (result.added)
-    success.value = t(replacing ? 'scan.replaced' : 'scan.added', { count: result.added })
+    success.value = t(replaced ? 'scan.replaced' : 'scan.added', { count: result.added })
   if (result.added) {
-    const changedStep = currentStep.value !== 2
-    step.value = 2
-    session.setWorkflow({ step: 2 })
+    if (replaced && editingPage.value?.id === replaced) await closeEditor()
+    const target = keepCapturing ? 1 : 2
+    const changedStep = currentStep.value !== target
+    step.value = target
+    session.setWorkflow({ step: target })
     if (active.value.documents.length) multiple.value = true
     if (changedStep) {
       await nextTick()
@@ -412,18 +435,41 @@ async function selected(event, replacing = false) {
     }
   }
 }
-function replace(id) {
+async function takePhoto() {
+  if (locked.value || capturePanel.value?.pending) return
+  try {
+    const photo = capturePanel.value?.photograph()
+    if (!photo) {
+      camera.value.click()
+      return
+    }
+    photographing.value = true
+    const file = await photo
+    if (!file) throw new Error('Empty frame')
+    await importPages([file], null, true)
+  } catch {
+    error.value = 'Neizdevās uzņemt foto. Mēģiniet vēlreiz.'
+  } finally {
+    photographing.value = false
+  }
+}
+function replace(id, retake = false) {
   replacementId = id
-  replacement.value.click()
+  if (retake) camera.value.click()
+  else replacement.value.click()
 }
 function move(id, direction) {
   clearMessages()
   session.move(id, direction)
 }
 function remove(id) {
-  if (!window.confirm('Dzēst šo lapu?')) return
+  if (!window.confirm('Dzēst šo lapu?')) return false
   clearMessages()
   session.remove(id)
+  return true
+}
+function removeEditedPage() {
+  if (editingPage.value && remove(editingPage.value.id)) void closeEditor()
 }
 async function save() {
   clearMessages()
@@ -460,6 +506,7 @@ async function deleteSession() {
   }
 }
 function goBack() {
+  if (pdfDocumentId.value) return pdfDialog.value?.goBack()
   if (locked.value) return
   if (currentStep.value > 1) return go(currentStep.value - 1)
   if (router.options.history.state.back) return leaveScan(() => router.back())
@@ -476,7 +523,8 @@ function dismissSessionMenu(event) {
 }
 function deviceBack(event) {
   event.preventDefault()
-  if (editingPage.value) closeEditor()
+  if (recognizing.value) analysisController?.abort()
+  else if (editingPage.value) closeEditor()
   else if (selectedPage.value) selectedPage.value = null
   else if (confirmWarning.value) confirmWarning.value = false
   else if (sessionMenu.value?.open) closeSessionMenu(true)
@@ -516,8 +564,8 @@ onUnmounted(() => {
           <v-btn variant="text" :disabled="locked" @click="startNew">{{
             t('scan.newSession')
           }}</v-btn>
-          <v-btn variant="text" to="/settings">Iestatījumi</v-btn
-          ><v-btn variant="text" to="/documents">Dokumenti</v-btn>
+          <v-btn variant="text" :disabled="locked" to="/settings">Iestatījumi</v-btn>
+          <v-btn variant="text" :disabled="locked" to="/documents">Dokumenti</v-btn>
           <v-btn v-if="pages.length" variant="text" :disabled="locked" @click="openGrouping"
             >Pārvaldīt dokumentus</v-btn
           >
@@ -574,7 +622,7 @@ onUnmounted(() => {
         accept="image/*"
         capture="environment"
         :aria-label="t('scan.camera')"
-        @change="selected"
+        @change="selected($event, Boolean(replacementId))"
         @cancel="replacementId = null"
       />
       <input
@@ -585,7 +633,7 @@ onUnmounted(() => {
         accept="image/jpeg,image/png,image/webp"
         multiple
         :aria-label="t('scan.gallery')"
-        @change="selected"
+        @change="selected($event)"
       />
       <input
         ref="replacement"
@@ -598,7 +646,15 @@ onUnmounted(() => {
         @cancel="replacementId = null"
       />
 
-      <CapturePanel v-if="currentStep === 1" :pages="pages" :disabled="locked" @edit="openEditor" />
+      <CapturePanel
+        v-if="currentStep === 1"
+        ref="capturePanel"
+        :pages="pages"
+        :disabled="locked"
+        :paused="Boolean(editingPage)"
+        :auto-camera="!galleryEntry"
+        @edit="openEditor"
+      />
 
       <section v-show="currentStep === 2" class="session-section" :aria-busy="busy">
         <div
@@ -606,7 +662,6 @@ onUnmounted(() => {
           class="single-document-choice bordered-card"
         >
           <h3>{{ t('workflow.groupingQuestion') }}</h3>
-          <p>{{ t('workflow.groupingHint') }}</p>
           <v-btn
             color="primary"
             size="large"
@@ -688,6 +743,7 @@ onUnmounted(() => {
         :analysis-provider="analysisProvider"
         :ai-consent="aiConsent"
         :ai-failed="aiFailed"
+        :show-recognize="hasSuggestions || hasManualData"
         @provider="analysisProvider = $event"
         @consent="aiConsent = $event"
         @select="selectDocument"
@@ -714,10 +770,7 @@ onUnmounted(() => {
             alt="Dokumenta priekšskatījums"
           />
           <h3>{{ documentTitle(currentDocument) }}</h3>
-          <p class="small-muted">
-            Fotogrāfijas un dati saglabāti šajā ierīcē. PDF varat izveidot arī vēlāk.
-          </p>
-          <v-btn color="primary" block size="large" :disabled="locked" @click="viewCurrent"
+          <v-btn variant="tonal" block size="large" :disabled="locked" @click="viewCurrent"
             >Apskatīt dokumentu</v-btn
           >
           <v-btn variant="text" :disabled="locked" @click="startNew">Skenēt nākamo</v-btn>
@@ -753,22 +806,9 @@ onUnmounted(() => {
             >
           </button>
         </div>
-        <v-btn
-          v-if="currentDocument && !pdfDocumentId"
-          color="primary"
-          block
-          size="x-large"
-          @click="
-            openPdf(
-              currentDocument.id,
-              $event.currentTarget,
-              !isConfirmationCurrent(active, currentDocument),
-            )
-          "
-          >{{ t('pdf.create') }}</v-btn
-        >
         <PdfExportDialog
           v-if="pdfDocumentId && currentStep === 4"
+          ref="pdfDialog"
           :controller="session"
           :document-id="pdfDocumentId"
           :initial-options="pdfInitial"
@@ -786,7 +826,7 @@ onUnmounted(() => {
     </div>
     <Teleport defer to="#app-footer">
       <MobileStepFooter
-        v-if="currentStep !== 4"
+        v-if="currentStep !== 4 || !pdfDocumentId"
         :state="{ ...state, step: currentStep }"
         :disabled="locked"
         :dirty="dirty"
@@ -815,9 +855,9 @@ onUnmounted(() => {
           </button>
           <button
             class="camera-shutter"
-            :disabled="locked"
+            :disabled="locked || capturePanel?.pending"
             aria-label="Fotografēt"
-            @click="camera.click()"
+            @click="takePhoto"
           >
             <span />
           </button>
@@ -844,10 +884,35 @@ onUnmounted(() => {
             @click="confirmCurrent"
             >{{ 'Apstiprināt dokumentu' }}</v-btn
           >
+          <v-btn
+            v-else
+            color="primary"
+            block
+            size="x-large"
+            :disabled="locked || !aiConsent"
+            @click="recognizeCurrent"
+          >
+            <AppIcon name="sparkles" :size="20" />Analizēt dokumentu
+          </v-btn>
           <button class="text-link skip-data" :disabled="locked" @click="skipInformation">
             Izlaist — saglabāt tikai skenējumu
           </button>
         </template>
+        <v-btn
+          v-else-if="currentDocument"
+          color="primary"
+          block
+          size="x-large"
+          :disabled="locked"
+          @click="
+            openPdf(
+              currentDocument.id,
+              $event.currentTarget,
+              !isConfirmationCurrent(active, currentDocument),
+            )
+          "
+          >{{ t('pdf.create') }}</v-btn
+        >
       </MobileStepFooter>
     </Teleport>
     <v-dialog
@@ -880,6 +945,7 @@ onUnmounted(() => {
     />
     <PdfExportDialog
       v-if="pdfDocumentId && currentStep !== 4"
+      ref="pdfDialog"
       :controller="session"
       :document-id="pdfDocumentId"
       :initial-options="pdfInitial"
@@ -897,6 +963,11 @@ onUnmounted(() => {
       v-if="editingPage"
       :page="editingPage"
       :simple="simpleEditor"
+      :index="pages.findIndex((page) => page.id === editingPage.id)"
+      :count="pages.length"
+      @retake="replace(editingPage.id, true)"
+      @move="move(editingPage.id, $event)"
+      @delete="removeEditedPage"
       @close="closeEditor"
       @apply="applyEditing"
     />

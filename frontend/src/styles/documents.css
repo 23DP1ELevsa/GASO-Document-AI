@@ -240,8 +240,9 @@
 }
 .analysis-consent {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.6rem;
+  min-height: var(--touch-size);
 }
 .analysis-consent input {
   margin-top: 0.25rem;

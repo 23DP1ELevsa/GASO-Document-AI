@@ -186,7 +186,7 @@ test('registration validates locally, displays a Laravel field error and signs i
   await email(page).fill('anna.testina-test@gaso.lv')
   await expect(email(page)).not.toHaveAttribute('aria-invalid', 'true')
   await submit.click()
-  await expect(page.getByRole('link', { name: 'Mans profils' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
   expect(attempts).toBe(2)
 })
 
@@ -248,7 +248,7 @@ test('login handles visibility, failed requests, loading and double submission',
   await expect(email(page)).toHaveAccessibleDescription(/Darba e-pasts vai parole nav pareiza/)
   await password(page).fill('derīga-parole')
   await submit.click()
-  await expect(page.getByRole('link', { name: 'Mans profils' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
 })
 
 test('short mobile viewport follows focus, respects safe areas and preserves the theme', async ({

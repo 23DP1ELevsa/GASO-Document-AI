@@ -1,10 +1,20 @@
 <script setup>
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch, nextTick } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import AppIcon from './AppIcon.vue'
 import { VDialog } from 'vuetify/components'
 import MobileStepFooter from './MobileStepFooter.vue'
 import ExportComplete from './ExportComplete.vue'
 import { useBlobUrl } from '../composables/useBlobUrl.js'
+import { usePdfDelivery } from '../composables/usePdfDelivery.js'
+import { deliveryStatus, isNativePdf } from '../features/pdf/fileDelivery.js'
 import { isConfirmationCurrent } from '../features/documents/model.js'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { DEFAULT_PDF_OPTIONS, pdfErrorCode } from '../features/pdf/model.js'
@@ -33,19 +43,23 @@ const confirmed = computed(
 )
 const options = ref({ ...DEFAULT_PDF_OPTIONS, ...props.initialOptions }),
   working = ref(false),
-  downloading = ref(false),
   error = ref('')
+const { action, error: deliveryError, feedback, reset, run } = usePdfDelivery()
+const recording = ref(false)
+const downloading = computed(() => Boolean(action.value) || recording.value)
 const completed = ref(false),
   downloadedName = ref(''),
+  completionMessage = ref(''),
   historyError = ref('')
+const preview = ref(false)
 const advancedOpen = ref(false)
+const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 watch(completed, (value) => emit('complete', value), { flush: 'sync' })
 const progress = ref({ phase: 'information', completed: 0, total: 0 })
 const result = shallowRef(null),
   blob = shallowRef(null),
   snapshot = shallowRef(null)
-const url = useBlobUrl(() => blob.value)
-const embeddedViewer = ref(navigator.pdfViewerEnabled === true)
+const url = useBlobUrl(() => (isNativePdf ? null : blob.value))
 const service = createPdfService({
   readImage: (page, { signal }) =>
     resolveOcrInput(page, { readImageRecord, processingJob, signal }),
@@ -69,6 +83,8 @@ const percentage = computed(() =>
 function clearResult() {
   error.value = ''
   result.value = blob.value = snapshot.value = null
+  preview.value = false
+  reset()
 }
 watch(options, clearResult, { deep: true })
 watch([working, downloading], () => emit('busy', working.value || downloading.value), {
@@ -105,90 +121,73 @@ async function generate() {
     if (!disposed && token === generation) working.value = false
   }
 }
-async function download() {
-  if (!result.value && canGenerate.value) await generate()
+async function deliver(kind) {
+  if (!result.value && kind === 'save' && canGenerate.value) await generate()
   if (!result.value || downloading.value) return
-  downloading.value = true
   error.value = ''
   historyError.value = ''
+  const prepared = snapshot.value
+  let stale = false
+  if (kind === 'save') recording.value = true
   try {
-    const prepared = snapshot.value
-    await verifyExport(props.controller, prepared)
-    if (disposed || snapshot.value !== prepared || !url.value) return
-    const link = window.document.createElement('a')
-    link.href = url.value
-    link.download = prepared.metadata.filename
-    link.hidden = true
-    window.document.body.append(link)
-    link.click()
-    link.remove()
-    downloadedName.value = prepared.metadata.filename
+    const outcome = await run(kind, blob.value, prepared.metadata.filename, async () => {
+      try {
+        await verifyExport(props.controller, prepared)
+        if (disposed || snapshot.value !== prepared) throw new Error(t('pdf.errors.sourceChanged'))
+      } catch (reason) {
+        stale = true
+        throw reason
+      }
+    })
+    if (stale) {
+      error.value = deliveryError.value
+      result.value = blob.value = snapshot.value = null
+      preview.value = false
+      reset()
+    }
+    if (disposed || !outcome) return
+    if (outcome.code === 'noViewer') preview.value = true
+    if (outcome.status !== 'saved' && outcome.status !== 'requested') return
+    downloadedName.value = outcome.name || prepared.metadata.filename
+    completionMessage.value = deliveryStatus(outcome.status)
     completed.value = true
-    try {
-      const exports = (props.controller.active.value.workflow?.exports || []).filter(
-        (item) => item.documentId !== props.documentId,
-      )
-      props.controller.setWorkflow({
-        exports: [
-          ...exports,
-          {
-            documentId: props.documentId,
-            signature: prepared.signature,
-            filename: prepared.metadata.filename,
-            downloadedAt: Date.now(),
-          },
-        ],
-      })
-      await props.controller.save()
-      snapshot.value = { ...prepared, revision: props.controller.active.value.revision }
-      await verifyExport(props.controller, snapshot.value)
-    } catch (reason) {
-      historyError.value =
-        'PDF lejupielāde sākta, bet dokumenta statusu neizdevās saglabāt. ' + message(reason)
-      clearResult()
-    }
+    const exports = (props.controller.active.value.workflow?.exports || []).filter(
+      (item) => item.documentId !== props.documentId,
+    )
+    props.controller.setWorkflow({
+      exports: [
+        ...exports,
+        {
+          documentId: props.documentId,
+          signature: prepared.signature,
+          filename: downloadedName.value,
+          downloadedAt: Date.now(),
+        },
+      ],
+    })
+    await props.controller.save()
+    snapshot.value = { ...prepared, revision: props.controller.active.value.revision }
+    await verifyExport(props.controller, snapshot.value)
   } catch (reason) {
     clearResult()
-    error.value = message(reason)
+    historyError.value = 'Dokumenta eksporta statusu neizdevās saglabāt. ' + message(reason)
   } finally {
-    downloading.value = false
+    if (kind === 'save') recording.value = false
   }
 }
-async function openInTab() {
-  if (!snapshot.value || downloading.value) return
-  const tab = window.open('about:blank', '_blank')
-  if (!tab) {
-    error.value = t('pdf.errors.popup')
-    return
-  }
-  tab.opener = null
-  downloading.value = true
-  try {
-    const prepared = snapshot.value
-    await verifyExport(props.controller, prepared)
-    if (disposed || snapshot.value !== prepared || !url.value) {
-      tab.close()
-      return
-    }
-    tab.location.replace(url.value)
-  } catch (reason) {
-    tab.close()
-    clearResult()
-    error.value = message(reason)
-  } finally {
-    downloading.value = false
-  }
+function dismissPreview() {
+  if (!preview.value) return false
+  preview.value = false
+  return true
 }
+defineExpose({ goBack: close })
 function close() {
+  if (downloading.value) return
+  if (dismissPreview()) return
   generation++
   service.cancel()
   clearResult()
   emit('close')
-}
-async function scansOnly() {
-  options.value = { ...options.value, includeInformation: false }
-  await nextTick()
-  await generate()
 }
 onMounted(() => {
   if (props.autoPreview && canGenerate.value) generate()
@@ -216,6 +215,7 @@ onScopeDispose(() => {
       <ExportComplete
         v-if="completed"
         :filename="downloadedName"
+        :message="completionMessage"
         :warning="historyError"
         :disabled="downloading"
         @next="emit('next')"
@@ -308,7 +308,10 @@ onScopeDispose(() => {
               :aria-label="t('pdf.working')"
             />
           </div>
-          <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
+          <p v-if="error || deliveryError" class="scan-error" role="alert">
+            {{ error || deliveryError }}
+          </p>
+          <p v-if="feedback" role="status">{{ feedback }}</p>
           <section
             v-if="result"
             class="pdf-preview"
@@ -322,25 +325,19 @@ onScopeDispose(() => {
               <p>{{ t(result.informationPageCount ? 'pdf.verified' : 'pdf.scansOnly') }}</p>
             </div>
             <p v-if="result.resized" class="ocr-warning">{{ t('pdf.resized') }}</p>
-            <iframe
-              v-if="embeddedViewer && url"
-              :src="`${url}#view=FitH`"
-              :title="t('pdf.previewTitle')"
-              @error="embeddedViewer = false"
-            />
-            <p v-else class="small-muted">{{ t('pdf.noViewer') }}</p>
-            <a
-              :href="url"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-disabled="downloading"
-              @click.prevent="openInTab"
-              >{{ t('pdf.open') }}</a
+            <v-btn
+              variant="text"
+              block
+              :aria-expanded="preview"
+              :disabled="downloading"
+              @click="preview = !preview"
             >
+              <AppIcon name="expand" :size="18" />{{
+                preview ? 'Paslēpt priekšskatījumu' : 'Priekšskatīt PDF'
+              }}
+            </v-btn>
+            <PdfPreview v-if="preview" :blob="blob" />
           </section>
-          <p class="pdf-privacy">
-            <AppIcon name="shield" :size="15" />PDF tiek izveidots tikai šajā ierīcē
-          </p>
           <button class="text-link pdf-cancel" :disabled="downloading" @click="close">
             Atcelt
           </button>
@@ -367,6 +364,19 @@ onScopeDispose(() => {
               t(controller.dirty.value ? 'pdf.savePreview' : 'pdf.preview')
             }}</v-btn
           >
+          <div v-if="result" class="pdf-delivery-secondary">
+            <v-btn
+              variant="outlined"
+              :href="url || undefined"
+              :aria-label="isNativePdf ? 'Atvērt PDF' : t('pdf.open')"
+              :disabled="downloading"
+              @click.prevent="deliver('open')"
+              ><AppIcon name="eye" :size="18" />Atvērt PDF</v-btn
+            >
+            <v-btn variant="outlined" :disabled="downloading" @click="deliver('share')">
+              <AppIcon name="share" :size="18" />Kopīgot PDF
+            </v-btn>
+          </div>
           <v-btn
             v-if="!error || result"
             color="primary"
@@ -374,8 +384,10 @@ onScopeDispose(() => {
             size="x-large"
             :disabled="working || downloading || (!result && !canGenerate)"
             :loading="working || downloading"
-            @click="download"
-            ><AppIcon name="download" :size="20" />Lejupielādēt PDF</v-btn
+            @click="deliver('save')"
+            ><AppIcon name="download" :size="20" />{{
+              isNativePdf ? 'Saglabāt PDF' : t('pdf.download')
+            }}</v-btn
           >
         </MobileStepFooter>
       </template>

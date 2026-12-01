@@ -1,4 +1,5 @@
 import { PdfError, PDF_LIMITS } from './model.js'
+import { validatePdf } from './fileDelivery.js'
 
 export function createPdfService({
   readImage,
@@ -66,10 +67,13 @@ export function createPdfService({
                 requested !== snapshot.pages.length
               )
                 throw new PdfError('generation')
+              const blob = new Blob([data.bytes], { type: 'application/pdf' })
+              await validatePdf(blob)
+              if (settled) return
               finish()
               resolve({
                 ...data,
-                blob: new Blob([data.bytes], { type: 'application/pdf' }),
+                blob,
                 bytes: undefined,
               })
             }

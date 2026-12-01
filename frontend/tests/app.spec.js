@@ -3,7 +3,7 @@ import { test, expect } from '../test-support/authFixture.js'
 import AxeBuilder from '@axe-core/playwright'
 
 const headings = {
-  '/': 'Dokuments gatavs dažos soļos',
+  '/': 'Sākums',
   '/scan': 'Foto',
   '/documents': 'Dokumenti',
   '/collections': 'Komplekti',
@@ -31,15 +31,15 @@ test('all screens including saved sets render without overflow, errors or extern
     const navigation = page
       .getByRole('navigation', { name: 'Galvenā navigācija' })
       .filter({ visible: true })
-    if (['/', '/documents', '/collections'].includes(route)) await expect(navigation).toBeVisible()
+    if (['/', '/documents'].includes(route)) await expect(navigation).toBeVisible()
     else await expect(navigation).toHaveCount(0)
     await expect(navigation.getByRole('link')).toHaveCount(
-      ['/', '/documents', '/collections'].includes(route) ? 3 : 0,
+      ['/', '/documents'].includes(route) ? 3 : 0,
     )
     for (const link of await navigation.getByRole('link').all()) {
       const box = await link.boundingBox()
-      expect(box.height).toBeGreaterThanOrEqual(44)
-      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(48)
+      expect(box.width).toBeGreaterThanOrEqual(48)
     }
     await page.screenshot({
       path: testInfo.outputPath(`${route === '/' ? 'home' : route.slice(1)}.png`),
@@ -84,9 +84,7 @@ test('appearance persists and applies to every screen', async ({ page }, testInf
   await expect(page.locator('.v-application')).toHaveClass(/v-theme--dark/)
   for (const route of Object.keys(headings)) {
     await page.goto(`/#${route}`)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      route === '/' ? 'Dokuments gatavsdažos soļos' : headings[route],
-    )
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(headings[route])
     await expect(page.locator('.v-application')).toHaveClass(/v-theme--dark/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({
@@ -111,7 +109,7 @@ test('browser capture inputs are available and new archive is empty', async ({ p
   await expect(page.locator('.workspace-savebar button')).toHaveCount(0)
   await page.goto('/#/documents')
   await expect(page.getByRole('heading', { name: 'Vēl nav saglabātu dokumentu' })).toBeVisible()
-  await expect(page.locator('.count-badge')).toHaveText('0')
+  await expect(page.getByRole('searchbox', { name: 'Meklēt dokumentus' })).toBeVisible()
 })
 
 test('installed shell and unvisited routes open offline; cache holds only app assets', async ({
@@ -146,7 +144,7 @@ test('installed shell and unvisited routes open offline; cache holds only app as
   expect(cacheUrls.length).toBeGreaterThan(5)
   for (const url of cacheUrls)
     expect(new URL(url).pathname).toMatch(
-      /^\/(?:index\.html|assets\/[^/]+\.(?:js|css|woff2|ttf)|icons\/[^/]+\.png|icon\.svg|manifest\.webmanifest)$/,
+      /^\/(?:index\.html|assets\/[^/]+\.(?:js|mjs|css|woff2|ttf)|icons\/[^/]+\.png|icon\.svg|manifest\.webmanifest)$/,
     )
 })
 
@@ -171,7 +169,7 @@ test('storage restriction does not prevent rendering or changing appearance', as
 
 test('unknown routes return home and repository link is safe', async ({ page }) => {
   await page.goto('/#/unknown')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dokuments gatavsdažos soļos')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sākums')
   await page.goto('/#/settings')
   const link = page.getByRole('link', { name: /Projekts GitHub/ })
   await expect(link).toHaveAttribute('href', 'https://github.com/23DP1ELevsa/GASO-Document-AI')
@@ -187,9 +185,7 @@ test('screens pass automated WCAG AA checks in both themes', async ({ page }) =>
       .click()
     for (const route of Object.keys(headings)) {
       await page.goto(`/#${route}`)
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        route === '/' ? 'Dokuments gatavsdažos soļos' : headings[route],
-      )
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(headings[route])
       await expect(page.locator('.page-enter-active')).toHaveCount(0)
       const result = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])

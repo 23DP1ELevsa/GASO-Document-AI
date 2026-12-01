@@ -8,9 +8,8 @@ defineEmits(['back'])
 
 <template>
   <header class="app-header">
-    <div class="app-header-leading">
+    <div v-if="back" class="app-header-leading">
       <button
-        v-if="back"
         type="button"
         class="icon-button"
         :aria-label="t('nav.back')"

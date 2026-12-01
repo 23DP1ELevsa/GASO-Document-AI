@@ -5,10 +5,15 @@ export async function setupAndroid(router) {
   const { App } = await import('@capacitor/app')
   const { SplashScreen } = await import('@capacitor/splash-screen')
   await App.addListener('backButton', () => {
+    if (document.querySelector('.v-overlay--active:is(.v-menu, .collection-assignment-dialog)')) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      return
+    }
     if (!window.dispatchEvent(new Event('gaso:back', { cancelable: true }))) return
     const { name } = router.currentRoute.value
     const { back } = router.options.history.state
     if (name === 'home' || name === 'login') App.exitApp()
+    else if (['documents', 'profile'].includes(name)) router.replace({ name: 'home' })
     else if (name === 'register' && back !== '/login') router.replace({ name: 'login' })
     else if (back) router.back()
     else router.replace('/')

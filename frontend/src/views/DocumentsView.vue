@@ -1,80 +1,60 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import DraftCard from '../components/DraftCard.vue'
 import DocumentCard from '../components/DocumentCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeading from '../components/PageHeading.vue'
-import { useDraftList } from '../features/scanning/useDraftList.js'
+import AppIcon from '../components/AppIcon.vue'
+import { documentLocation, useDocumentList } from '../features/documents/useDocumentList.js'
+import { documentTitle } from '../features/documents/presentation.js'
 import { useScanSession } from '../features/scanning/useScanSession.js'
-import { loadDraft } from '../features/scanning/draftRepository.js'
-import { listCollections, loadCollection } from '../features/documents/collections.js'
-import {
-  isConfirmationCurrent,
-  documentPages,
-  unassignedPages,
-} from '../features/documents/model.js'
 import { errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
 const router = useRouter(),
   scanner = useScanSession()
-const { drafts, loading, error, refresh } = useDraftList()
-const items = ref([]),
-  partial = ref([]),
-  listing = ref(false),
-  actionError = ref(''),
-  success = ref('')
+const { loadingDrafts, error, draftError, refresh, items, partial, loading } = useDocumentList()
+const actionError = ref('')
+const success = ref('')
+const query = ref('')
+const filter = ref('all')
+const filters = [
+  { value: 'all', label: 'Visi' },
+  { value: 'draft', label: 'Iesāktie' },
+  { value: 'pdf', label: 'PDF' },
+]
+const search = computed(() => query.value.trim().normalize('NFC').toLocaleLowerCase('lv'))
+const matches = (value) =>
+  String(value ?? '')
+    .normalize('NFC')
+    .toLocaleLowerCase('lv')
+    .includes(search.value)
+const filtered = computed(() =>
+  items.value.filter(
+    ({ document, exported }) =>
+      (filter.value === 'all' || (filter.value === 'pdf' ? exported : !exported)) &&
+      [
+        documentTitle(document),
+        t('grouping.types.' + (document.values.document_type || 'unknown')),
+        document.values.document_number,
+        document.values.invoice_number,
+        document.values.contract_number,
+      ].some(matches),
+  ),
+)
+const draftMatches = computed(() =>
+  filter.value === 'pdf'
+    ? []
+    : partial.value.filter(
+        (draft) =>
+          draft.documents.some((item) => matches(documentTitle(item))) ||
+          matches('Skenēts dokuments'),
+      ),
+)
 const sections = computed(() => [
-  { title: 'Jāpārbauda', items: items.value.filter((item) => !item.confirmed) },
-  { title: 'Apstiprināti dokumenti', items: items.value.filter((item) => item.confirmed) },
+  { title: 'Jāpārbauda', items: filtered.value.filter((item) => !item.confirmed) },
+  { title: 'Apstiprināti dokumenti', items: filtered.value.filter((item) => item.confirmed) },
 ])
-let generation = 0
-async function rebuild() {
-  const current = ++generation
-  listing.value = true
-  actionError.value = ''
-  try {
-    const sessions = await Promise.all(drafts.value.map((item) => loadDraft(item.id)))
-    const records = new Map(),
-      incomplete = []
-    for (const session of sessions) {
-      if (!session.documents.length || unassignedPages(session).length) incomplete.push(session)
-      for (const document of session.documents.filter((item) => item.pageIds.length))
-        records.set(session.id + ':' + document.id, {
-          document,
-          draftId: session.id,
-          cover: documentPages(session, document)[0]?.thumbnail,
-          confirmed: isConfirmationCurrent(session, document),
-          updatedAt: document.updatedAt || session.updatedAt,
-          memberships: [],
-        })
-    }
-    for (const set of await listCollections()) {
-      const collection = await loadCollection(set.id)
-      for (const document of collection.documents) {
-        const key = document.sessionId + ':' + document.originalDocumentId
-        if (records.has(key)) records.get(key).memberships.push(set)
-        else
-          records.set(key, {
-            document,
-            collectionId: set.id,
-            cover: document.pages[0]?.thumbnail,
-            confirmed: isConfirmationCurrent({ pages: document.pages }, document),
-            updatedAt: document.savedAt,
-            memberships: [set],
-          })
-      }
-    }
-    if (current !== generation) return
-    items.value = [...records.values()].sort((a, b) => b.updatedAt - a.updatedAt)
-    partial.value = incomplete
-  } catch (reason) {
-    if (current === generation) actionError.value = t('scan.errors.' + errorCode(reason))
-  } finally {
-    if (current === generation) listing.value = false
-  }
-}
-watch(drafts, rebuild, { immediate: true })
 async function resume(id) {
   try {
     if (scanner.dirty.value) await scanner.save()
@@ -87,11 +67,7 @@ async function resume(id) {
 async function open(item) {
   try {
     if (scanner.dirty.value) await scanner.save()
-    await router.push({
-      name: 'document',
-      params: { id: item.document.id },
-      query: item.draftId ? { draft: item.draftId } : { collection: item.collectionId },
-    })
+    await router.push(documentLocation(item))
   } catch (reason) {
     actionError.value = t('scan.errors.' + errorCode(reason))
   }
@@ -116,7 +92,6 @@ async function remove(id) {
     await scanner.discard(id)
     success.value = 'Sesija dzēsta.'
     await refresh()
-    await rebuild()
   } catch (reason) {
     actionError.value = t('scan.errors.' + errorCode(reason))
   }
@@ -124,31 +99,43 @@ async function remove(id) {
 </script>
 <template>
   <div class="view document-list-view">
-    <PageHeading :title="t('nav.documents')" />
-    <div v-if="error || actionError" class="scan-error" role="alert">
-      {{ actionError || t('scan.errors.' + error)
+    <div class="section-heading">
+      <PageHeading :title="t('nav.documents')" />
+      <v-btn variant="text" :to="{ name: 'collections' }"
+        ><AppIcon name="folder" :size="19" />Komplekti</v-btn
+      >
+    </div>
+    <div v-if="error || draftError || actionError" class="scan-error" role="alert">
+      {{ actionError || t('scan.errors.' + (draftError || error))
       }}<v-btn variant="text" @click="refresh">Mēģināt vēlreiz</v-btn>
     </div>
     <p v-if="success" role="status">{{ success }}</p>
-    <div class="document-list-tools">
-      <p class="small-muted">
-        Kopā saglabāti <span class="count-badge">{{ items.length }}</span>
-      </p>
-      <v-btn
-        v-if="items.length || partial.length"
-        color="primary"
-        :disabled="scanner.busy.value"
-        @click="start"
-        >Skenēt</v-btn
+    <label class="document-search">
+      <AppIcon name="search" :size="20" />
+      <input
+        v-model="query"
+        type="search"
+        aria-label="Meklēt dokumentus"
+        placeholder="Meklēt dokumentus"
+      />
+    </label>
+    <div class="document-filters" role="group" aria-label="Dokumentu filtrs">
+      <button
+        v-for="item in filters"
+        :key="item.value"
+        :aria-pressed="filter === item.value"
+        @click="filter = item.value"
       >
+        {{ item.label }}
+      </button>
     </div>
-    <p v-if="loading || listing" role="status">Atver saglabātos dokumentus…</p>
+    <p v-if="loading || loadingDrafts" role="status">Atver saglabātos dokumentus…</p>
     <template v-else>
-      <section v-if="partial.length">
+      <section v-if="draftMatches.length">
         <h2 class="draft-section-title">Nepabeigti melnraksti</h2>
         <div class="draft-grid">
           <DraftCard
-            v-for="draft in partial"
+            v-for="draft in draftMatches"
             :key="draft.id"
             :draft="draft"
             :busy="scanner.busy.value"
@@ -162,7 +149,7 @@ async function remove(id) {
         <div class="draft-grid">
           <DocumentCard
             v-for="item in section.items"
-            :key="item.draftId + ':' + item.document.id"
+            :key="item.key"
             :item="item"
             :disabled="scanner.busy.value"
             @open="open"
@@ -170,8 +157,15 @@ async function remove(id) {
           />
         </div>
       </section>
+      <p
+        v-if="(query || filter !== 'all') && !filtered.length && !draftMatches.length"
+        class="small-muted"
+        role="status"
+      >
+        Nav atbilstošu dokumentu
+      </p>
       <EmptyState
-        v-if="!partial.length && !items.length"
+        v-else-if="!partial.length && !items.length"
         title="Vēl nav saglabātu dokumentu"
         description="Nofotografējiet pirmo dokumentu. Pēc saglabāšanas tas būs pieejams šeit."
       >
@@ -180,15 +174,42 @@ async function remove(id) {
         >
       </EmptyState>
     </template>
-    <p class="small-muted">Šeit glabājas fotogrāfijas un dati. PDF varat izveidot jebkurā laikā.</p>
   </div>
 </template>
 <style>
-.document-list-tools {
+.document-search {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
+  gap: 8px;
+  padding-inline: 12px;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.document-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  font-size: 16px;
+}
+.document-search:focus-within {
+  outline: 2px solid rgb(var(--v-theme-primary));
+}
+.document-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.document-filters button {
+  min-height: 48px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.document-filters button[aria-pressed='true'] {
+  background: var(--blue-soft);
+  color: var(--accent-text);
 }
 </style>

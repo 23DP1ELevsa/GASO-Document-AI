@@ -21,9 +21,6 @@ const suggestion = computed(() => {
       : result?.attributes[props.field.key]
   return value === undefined || value === 'unknown' ? null : value
 })
-const display = computed(() =>
-  props.field.key === 'document_type' ? t(`grouping.types.${suggestion.value}`) : suggestion.value,
-)
 const money = computed(
   () =>
     props.field.dataType === 'amount' ||
@@ -51,13 +48,7 @@ const shownValue = computed(() =>
       ? suggestion.value
       : null,
 )
-const checked = computed(
-  () =>
-    filled.value &&
-    (props.confirmed ||
-      props.field.status === 'reviewed' ||
-      (!props.field.origin && props.document.editedFields?.includes(props.field.key))),
-)
+const checked = computed(() => filled.value && props.confirmed)
 const sources = computed(() => props.document.analysis?.result.evidence[props.field.key] || [])
 function normalize(event) {
   if (money.value && filled.value) {
@@ -120,23 +111,6 @@ function normalize(event) {
     <p v-if="errors.includes(field.key)" :id="`${id}-error`" class="field-error">
       {{ t('grouping.invalidValue') }}
     </p>
-    <div class="field-feedback">
-      <template
-        v-if="
-          suggestion !== null && !stale && !filled && !document.editedFields?.includes(field.key)
-        "
-        ><span class="field-suggestion-value">{{ display }}</span
-        ><v-btn
-          size="small"
-          color="primary"
-          variant="text"
-          :disabled="disabled"
-          :aria-label="t('grouping.useField', { field: field.label })"
-          @click="emit('value', field.key, suggestion)"
-          >Pareizi</v-btn
-        ></template
-      >
-    </div>
     <details v-if="sources.length" class="field-source">
       <summary>Datu avots</summary>
       <p v-for="(source, index) in sources" :key="index">

@@ -142,7 +142,7 @@ test('ordered image analysis has explicit consent, a real waiting overlay, edita
   await expect(page.getByRole('button', { name: 'Analizēt dokumentu', exact: true })).toBeDisabled()
   await page.getByRole('checkbox', { name: /Piekrītu šī dokumenta/ }).check()
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'AI analizē dokumentu…' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Atpazīst dokumentu…' })).toBeVisible()
   expect(requestData.pages.map((page) => page.number)).toEqual([1, 2])
   expect(
     requestData.pages.every(
@@ -155,7 +155,7 @@ test('ordered image analysis has explicit consent, a real waiting overlay, edita
   ).toHaveAttribute('aria-valuemin', '0')
   release()
   await expect(page.locator('.compact-attributes')).toContainText('Synthetic Seller')
-  await expect(page.getByRole('heading', { name: 'AI analizē dokumentu…' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Atpazīst dokumentu…' })).toHaveCount(0)
   await editField(page, 'Nosūtītājs', 'Lietotāja labojums')
   await page.locator('.analysis-choice > summary').click()
   await page.getByRole('button', { name: 'Analizēt atkārtoti', exact: true }).click()
@@ -293,8 +293,8 @@ test('saved sets survive reload, later additions, draft deletion, ordering and c
 })
 
 test('phone layouts, dark mode and disabled OCR settings remain accessible', async ({ page }) => {
-  await page.goto('/#/collections')
-  await expect(page.getByRole('link', { name: 'Komplekti', exact: true })).toBeVisible()
+  await page.goto('/#/documents')
+  await page.getByRole('link', { name: 'Komplekti', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Izveidot komplektu' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -427,6 +427,7 @@ test('editing a draft after adding it to a set shares the original and preserves
   expect((await dbRead(page, 'images')).some((image) => image.id === imageId)).toBe(true)
   // Deleting the last draft removes every now-unreachable image version.
   await page.goto('/#/documents')
+  await page.getByRole('button', { name: 'Dokumenta darbības' }).click()
   page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Dzēst sesiju', exact: true }).click()
   await expect(page.getByTestId('draft-card')).toHaveCount(0)

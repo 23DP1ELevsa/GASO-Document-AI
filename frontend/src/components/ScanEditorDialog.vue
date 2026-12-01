@@ -14,9 +14,14 @@ import {
 } from '../features/processing/geometry'
 import { t } from '../locales'
 
-const props = defineProps({ page: { type: Object, required: true }, simple: Boolean })
+const props = defineProps({
+  page: { type: Object, required: true },
+  simple: Boolean,
+  index: Number,
+  count: Number,
+})
 const advanced = ref(!props.simple)
-const emit = defineEmits(['close', 'apply'])
+const emit = defineEmits(['close', 'apply', 'retake', 'move', 'delete'])
 const parameters = ref(defaultProcessing()),
   source = shallowRef(null),
   display = shallowRef(null),
@@ -164,12 +169,23 @@ onScopeDispose(() => {
       <header class="editor-heading">
         <div>
           <p class="eyebrow">{{ t('editor.eyebrow') }}</p>
-          <h2>{{ t('editor.edit') }}</h2>
+          <h2>{{ count ? `Lapa ${index + 1} no ${count}` : t('editor.edit') }}</h2>
           <p class="small-muted">{{ page.name }}</p>
         </div>
-        <v-btn variant="text" :aria-label="t('editor.cancel')" @click="emit('close')"
-          ><AppIcon name="close"
-        /></v-btn>
+        <div class="editor-heading-actions">
+          <button
+            v-if="count"
+            class="icon-button"
+            aria-label="Dzēst lapu"
+            :disabled="busy"
+            @click="emit('delete')"
+          >
+            <AppIcon name="trash" />
+          </button>
+          <button class="icon-button" :aria-label="t('editor.cancel')" @click="emit('close')">
+            <AppIcon name="close" />
+          </button>
+        </div>
       </header>
       <div v-if="error" class="scan-error" role="alert">{{ error }}</div>
       <p v-if="notice" class="editor-notice" role="status">{{ notice }}</p>
@@ -182,9 +198,15 @@ onScopeDispose(() => {
           :aria-label="t('editor.working')"
         /><span>{{ t('editor.working') }} {{ progress }}%</span>
       </div>
-      <v-btn v-if="simple" variant="text" :aria-expanded="advanced" @click="advanced = !advanced">{{
-        t('workflow.advanced')
-      }}</v-btn>
+      <v-btn
+        v-if="simple"
+        variant="text"
+        :aria-label="t('workflow.advanced')"
+        :aria-expanded="advanced"
+        @click="advanced = !advanced"
+      >
+        <AppIcon name="crop" :size="18" />Apgriezt malas
+      </v-btn>
       <div v-if="displayUrl" class="editor-layout" :class="{ 'editor-simple': !advanced }">
         <section v-show="advanced" class="editor-original">
           <h3>{{ t('editor.original') }}</h3>
@@ -249,12 +271,35 @@ onScopeDispose(() => {
       <p v-if="displayUrl && advanced" class="editor-limit-note small-muted">
         {{ t('editor.limits') }}
       </p>
+      <div v-if="count" class="editor-page-actions">
+        <v-btn variant="tonal" :disabled="busy" @click="emit('retake')"
+          ><AppIcon name="camera" :size="18" />Uzņemt vēlreiz</v-btn
+        >
+        <button
+          class="icon-button"
+          aria-label="Pārvietot uz priekšu"
+          :disabled="busy || index === 0"
+          @click="emit('move', -1)"
+        >
+          <AppIcon name="back" />
+        </button>
+        <button
+          class="icon-button"
+          aria-label="Pārvietot uz aizmuguri"
+          :disabled="busy || index + 1 === count"
+          @click="emit('move', 1)"
+        >
+          <AppIcon name="arrow" />
+        </button>
+      </div>
       <footer class="editor-footer">
         <v-btn v-if="advanced" variant="text" :disabled="busy || !source" @click="restore">{{
           t('editor.restore')
         }}</v-btn>
         <div>
-          <v-btn variant="text" @click="emit('close')">{{ t('editor.cancel') }}</v-btn
+          <v-btn variant="text" @click="emit('close')">{{
+            simple && !changed ? 'Gatavs' : t('editor.cancel')
+          }}</v-btn
           ><v-btn
             variant="tonal"
             color="primary"

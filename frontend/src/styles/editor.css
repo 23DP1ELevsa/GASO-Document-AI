@@ -112,8 +112,8 @@
 .corner-handle {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 44px;
-  height: 44px;
+  width: var(--touch-size);
+  height: var(--touch-size);
   border: 2px solid #fff;
   border-radius: 50%;
   background: #2458d3;
@@ -140,7 +140,7 @@
   margin-top: 14px;
 }
 .corner-numeric summary {
-  min-height: 44px;
+  min-height: var(--touch-size);
   display: flex;
   align-items: center;
   cursor: pointer;

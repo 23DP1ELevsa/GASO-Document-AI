@@ -1,4 +1,4 @@
-# GASO Document AI
+﻿# GASO Document AI
 
 GASO Document AI ir dokumentu fotografēšanas, AI analīzes un PDF izveides lietotne ar:
 
@@ -26,6 +26,7 @@ Atver projekta sakni Windows VS Code logā. Uzdevums izmanto WSL2 distribūciju 
 3. Serveru apturēšanai izmanto **Tasks: Terminate Task** → **All running tasks** vai apturi katru serveri tā terminālī ar `Ctrl+C`.
 
 Ja portu `8000` vai `5173` jau izmanto iepriekš palaists GASO serveris, apturi to pirms kopīgā uzdevuma palaišanas. Laravel izmanto esošo `backend/.env`, tostarp MongoDB un OpenAI iestatījumus.
+
 
 ## Lokālā sagatavošana un manuāla palaišana
 
@@ -71,6 +72,33 @@ Manuālai palaišanai tajā pašā Windows terminālī izpildi `npm.cmd run dev`
 Atver **http://127.0.0.1:5173**. Vite pārsūta `/api` pieprasījumus uz Laravel **http://127.0.0.1:8000**. Kontiem, sinhronizācijai un AI izmanto lokālo adresi tajā pašā datorā.
 
 Ja AI neatbild, pārbaudi API serveri, atslēgu un OpenAI projekta kredītus. Pēc `.env` izmaiņām izpildi `php artisan config:clear` un pārstartē API serveri.
+
+## Palaišana fiziskā Android ierīcē
+
+Palaid Laravel WSL terminālī ar iepriekš norādīto komandu. Pievieno tālruni ar USB, ieslēdz USB atkļūdošanu un apstiprini datora piekļuvi tālrunī.
+
+PowerShell terminālī, sākot no projekta saknes, sagatavo Android projektu un palaid Vite:
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run android:sync
+npm.cmd run dev
+```
+
+Otrā PowerShell terminālī, sākot no projekta saknes:
+
+```powershell
+cd frontend
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb devices -l
+& $adb reverse tcp:5173 tcp:5173
+npm.cmd run android:open
+```
+
+Android Studio izvēlies `app` un pievienoto tālruni, tad nospied **Run**. Ja ADB uzrāda vairākas ierīces, komandā `reverse` pirms darbības pievieno `-s` un tālruņa sērijas numuru. Šajā izstrādes konfigurācijā WebView izmanto `http://localhost:5173`, un Vite pārsūta `/api` uz Laravel portā 8000. Pēc atvienošanas atkārtoti izpildi `adb reverse`.
+
+Android PDF darbība **Saglabāt PDF** atver sistēmas dialogu mapes un faila nosaukuma izvēlei. **Atvērt PDF** izmanto PDF skatītāju vai lietotnes priekšskatījumu, un **Kopīgot PDF** atver Android kopīgošanas izvēlni. Pārlūkā saglabāšana sāk parasto lejupielādi.
 
 ## Būvējums un testi
 
@@ -120,7 +148,7 @@ Lietotnes API klienti sūta `X-GASO-Account` ar pašreizējā konta ID un rakst�
 
 - Fotogrāfijas var kārtot, pagriezt, apgriezt un sadalīt vairākos dokumentos. Saglabājas oriģināli.
 - OpenAI analizē izvēlētā dokumenta attēlus vienā pieprasījumā; Laravel pārbauda atbildes struktūru. Manuāli labotās vērtības saglabājas arī pēc atkārtotas analīzes.
-- Atribūtu tabulā rediģē tikai vajadzīgos laukus; var pievienot, pārdēvēt un dzēst pielāgotus atribūtus. Datumi glabājas `YYYY-MM-DD`, summas — decimālvirknēs, valūta — trīs burtu kodā. Nenoteiktas vērtības ir `null`.
+- Dokumenta laukus rediģē vertikālās kartītēs. Var pievienot, pārdēvēt un dzēst pielāgotus atribūtus. Datumi glabājas `YYYY-MM-DD`, summas ir decimālvirknes, valūta ir trīs burtu kods. Nenoteiktas vērtības ir `null`.
 - Viena poga **Apstiprināt dokumentu** pārbauda visus aktīvos atribūtus un saglabā momentuzņēmumu. Nederīgi dati netiek apstiprināti. Vēlāki datu vai lapu labojumi padara apstiprinājumu neaktuālu.
 - Dokumentu kartītes atver tikai lasāmu apskati ar visām lapām un atribūtiem. **Uz sākumu** vispirms saglabā izmaiņas; saglabāšanas kļūdas gadījumā darbs paliek atvērts.
 - IndexedDB v4 atver glabātuvi `gaso-document-ai:account:<id>` tikai pēc sesijas pārbaudes. Melnraksti, attēli, komplekti, rezerves kopiju atjaunošana, sinhronizācijas rinda, pauze un iestatījumi ir piesaistīti šim kontam. Konta maiņa atceļ aktīvos pieprasījumus un pārlādē lietotni.

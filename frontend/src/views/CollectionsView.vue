@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useScanSession } from '../features/scanning/useScanSession.js'
 import { t } from '../locales'
@@ -18,6 +18,7 @@ import { collectionSnapshot } from '../features/pdf/collectionSnapshot.js'
 import BlobImage from '../components/BlobImage.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeading from '../components/PageHeading.vue'
+import PdfFileActions from '../components/PdfFileActions.vue'
 const route = useRoute()
 const router = useRouter(),
   scanSession = useScanSession()
@@ -36,8 +37,11 @@ const items = ref([]),
   busy = ref(false),
   progress = ref(''),
   scansOnly = ref(false),
-  pdfUrl = ref(''),
+  pdfBlob = shallowRef(null),
   filename = ref('')
+const pdfActions = ref(null)
+const delivering = ref(false)
+const pdfRevision = ref(null)
 const heading = ref(null)
 const opening = ref(false)
 let loadGeneration = 0
@@ -53,19 +57,28 @@ const service = createPdfService({
   },
 })
 function goBack() {
+  if (!collectionId.value) {
+    if (router.options.history.state.back) return router.back()
+    return router.replace({ name: 'documents' })
+  }
   if (router.options.history.state.back === '/collections') router.back()
   else return router.replace({ name: 'collections' })
 }
-defineExpose({ goBack, backDisabled: busy })
+const locked = computed(() => busy.value || delivering.value)
+defineExpose({ goBack, backDisabled: locked })
 function clearPdf() {
-  if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value)
-  pdfUrl.value = ''
+  pdfBlob.value = pdfRevision.value = null
+}
+async function checkPdfSource() {
+  const { revision } = await loadCollection(collectionId.value)
+  if (revision !== pdfRevision.value)
+    throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
 }
 async function refresh() {
   items.value = await listCollections()
 }
 async function run(task) {
-  if (busy.value) return
+  if (locked.value) return
   busy.value = true
   error.value = ''
   try {
@@ -181,7 +194,8 @@ async function exportPdf(documentId) {
       if (generation !== loadGeneration) return
       if (latest.revision !== saved.revision)
         throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
-      pdfUrl.value = URL.createObjectURL(result.blob)
+      pdfRevision.value = saved.revision
+      pdfBlob.value = result.blob
       filename.value = snapshot.metadata.filename
     } catch (reason) {
       if (generation === loadGeneration) throw reason
@@ -191,9 +205,14 @@ async function exportPdf(documentId) {
   })
 }
 function deviceBack(event) {
+  if (creating.value) {
+    event.preventDefault()
+    creating.value = false
+    return
+  }
   if (!collectionId.value) return
   event.preventDefault()
-  if (!busy.value) goBack()
+  if (!locked.value && !pdfActions.value?.dismissPreview()) goBack()
 }
 onMounted(() => {
   window.addEventListener('gaso:back', deviceBack)
@@ -309,7 +328,7 @@ onUnmounted(() => {
         </div>
       </article>
       <label class="analysis-consent"
-        ><input v-model="scansOnly" type="checkbox" :disabled="busy" @change="clearPdf" />Tikai
+        ><input v-model="scansOnly" type="checkbox" :disabled="locked" @change="clearPdf" />Tikai
         skenētās lapas</label
       >
       <v-btn
@@ -323,9 +342,14 @@ onUnmounted(() => {
       <v-btn v-if="busy && progress" variant="text" @click="service.cancel()"
         >Atcelt PDF izveidi</v-btn
       >
-      <a v-if="pdfUrl" class="collection-download" :href="pdfUrl" :download="filename"
-        >Lejupielādēt PDF</a
-      >
+      <PdfFileActions
+        v-if="pdfBlob"
+        ref="pdfActions"
+        :blob="pdfBlob"
+        :filename="filename"
+        :verify="checkPdfSource"
+        @busy="delivering = $event"
+      />
       <v-btn color="error" variant="text" :disabled="busy" @click="discard">Dzēst komplektu</v-btn>
     </template>
     <v-dialog v-model="creating" aria-label="Jauns komplekts"
@@ -370,12 +394,5 @@ onUnmounted(() => {
 .collection-name label {
   display: grid;
   gap: var(--space-8);
-}
-.collection-download {
-  padding: 16px;
-  border-radius: 12px;
-  text-align: center;
-  background: rgb(var(--v-theme-primary));
-  color: white;
 }
 </style>

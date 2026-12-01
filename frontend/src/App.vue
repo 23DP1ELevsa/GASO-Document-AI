@@ -52,19 +52,17 @@ onUnmounted(() => {
 const navigation = [
   { name: 'home', icon: 'home' },
   { name: 'documents', icon: 'documents' },
-  { name: 'collections', icon: 'folder' },
+  { name: 'profile', icon: 'profile' },
 ]
 const isScanning = computed(() => route.name === 'scan')
 const showNavigation = computed(() => navigation.some((item) => item.name === route.name))
-const showBack = computed(
-  () =>
-    ['scan', 'document', 'settings', 'profile'].includes(route.name) ||
-    (route.name === 'collections' && typeof route.query.collection === 'string'),
+const showBack = computed(() =>
+  ['scan', 'document', 'settings', 'collections'].includes(route.name),
 )
 function goBack() {
-  if (!['settings', 'profile'].includes(route.name)) return activeView.value?.goBack?.()
-  if (router.options.history.state.back) router.back()
-  else router.replace({ name: 'home' })
+  if (activeView.value?.goBack) return activeView.value.goBack()
+  if (router.options.history.state.back) return router.back()
+  return router.replace({ name: 'home' })
 }
 </script>
 
@@ -79,13 +77,6 @@ function goBack() {
         @back="goBack"
       >
         <template v-if="!isScanning">
-          <RouterLink
-            v-if="account && route.name !== 'profile'"
-            :to="{ name: 'profile' }"
-            class="icon-button"
-            :aria-label="t('nav.profile')"
-            ><AppIcon name="profile" size="var(--icon-size)"
-          /></RouterLink>
           <RouterLink
             v-if="account && route.name !== 'settings'"
             :to="{ name: 'settings' }"
@@ -164,6 +155,7 @@ function goBack() {
   position: static;
   min-height: calc(76px + var(--safe-top));
   gap: var(--space-12);
+  padding-block: calc(var(--space-8) + var(--safe-top)) var(--space-8);
   background: rgb(var(--v-theme-background));
 }
 .auth-shell :deep(.app-header-leading) {

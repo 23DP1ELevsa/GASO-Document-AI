@@ -8,7 +8,7 @@ import { storageLabel } from '../features/storage/sync.js'
 const props = defineProps({ draft: Object, busy: Boolean, resumableOnly: Boolean })
 defineEmits(['open', 'remove'])
 const status = computed(() => {
-  if (draftIsDownloaded(props.draft)) return 'Lejupielādēts'
+  if (draftIsDownloaded(props.draft)) return 'PDF sagatavots'
   if (props.draft.workflow?.step === 4) return 'Gatavs eksportam'
   return draftHasDocuments(props.draft) ? 'Jāpārbauda dati' : 'Jāpārbauda lapas'
 })
@@ -35,7 +35,7 @@ const status = computed(() => {
         }}
       </h3>
       <p class="draft-updated">{{ draft.pageIds.length }} lp. · {{ dateTime(draft.updatedAt) }}</p>
-      <span class="status-chip" :class="{ 'status-success': status === 'Lejupielādēts' }">{{
+      <span class="status-chip" :class="{ 'status-success': status === 'PDF sagatavots' }">{{
         status
       }}</span>
       <p class="small-muted">{{ storageLabel('sessions', draft.id) }}</p>
