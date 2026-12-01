@@ -26,6 +26,7 @@ const contexts = {
     default: 'Neizdevās pabeigt darbību ar kontu. Mēģiniet vēlreiz.',
     credentials_invalid: credentials,
     validation_failed: 'Pārbaudiet atzīmētos laukus.',
+    secure_session_unavailable: 'Neizdevās droši saglabāt sesiju ierīcē. Mēģiniet vēlreiz.',
   },
   storage: {
     default: 'Neizdevās sinhronizēt dokumentus. Mēģiniet vēlreiz.',

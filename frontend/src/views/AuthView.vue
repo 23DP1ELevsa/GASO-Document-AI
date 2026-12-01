@@ -5,6 +5,7 @@ import AppIcon from '../components/AppIcon.vue'
 import AuthField from '../components/AuthField.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { enterAccount } from '../features/auth/session.js'
+import { mobileApi } from '../features/api.js'
 import { account } from '../features/auth/scope.js'
 import { notify } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
@@ -251,7 +252,7 @@ onUnmounted(() => {
       </button>
     </form>
 
-    <p class="auth-switch">
+    <p v-if="!mobileApi" class="auth-switch">
       <span>{{ registration ? 'Jums jau ir konts?' : 'Vēl nav konta?' }}</span>
       <RouterLink :to="{ name: registration ? 'login' : 'register' }">
         {{ registration ? 'Pieslēgties' : 'Reģistrēties' }}

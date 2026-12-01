@@ -33,6 +33,11 @@ return [
 
     'stores' => [
 
+        'mongodb' => [
+            'driver' => 'mongodb',
+            'connection' => 'mongodb',
+        ],
+
         'array' => [
             'driver' => 'array',
             'serialize' => false,

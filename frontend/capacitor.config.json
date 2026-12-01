@@ -1,10 +1,16 @@
 {
   "appId": "lv.gaso.documentai.prototype",
   "appName": "GASO Document AI",
-  "webDir": "dist",
+  "webDir": ".cache/android-web",
   "server": {
-    "url": "http://localhost:5173",
-    "cleartext": true
+    "hostname": "app.gaso.invalid",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "webContentsDebuggingEnabled": false,
+    "allowMixedContent": false,
+    "loggingBehavior": "none"
   },
   "plugins": {
     "SystemBars": {

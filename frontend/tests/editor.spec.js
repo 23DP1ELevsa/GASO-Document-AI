@@ -503,6 +503,7 @@ test('editor remains accessible in both themes after an offline account lock', a
   await expect(page.getByTestId('page-card')).toHaveCount(0)
   await context.setOffline(false)
   await page.reload()
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
   await page.goto('/#/scan')
   await expect(page.getByTestId('page-card')).toHaveCount(1)
   let dialog = await openEditor(page)

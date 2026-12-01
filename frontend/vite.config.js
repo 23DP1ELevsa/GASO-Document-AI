@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite'
+import { isIP } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -19,12 +21,42 @@ const apiProxy = () => ({
   },
 })
 
+function productionApiOrigin(mode) {
+  const root = fileURLToPath(new URL('.', import.meta.url))
+  const input = loadEnv(mode, root, 'VITE_API_BASE_URL')
+    .VITE_API_BASE_URL?.trim()
+    .replace(/\/$/, '')
+  const url = URL.parse(input || '')
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    input !== url.origin ||
+    url.port ||
+    !url.hostname.includes('.') ||
+    isIP(url.hostname) ||
+    /(?:^|\.)(?:localhost|local|invalid)\.?$/.test(url.hostname)
+  ) {
+    throw new Error('Set VITE_API_BASE_URL to the public HTTPS API origin without a path or port.')
+  }
+  return url.origin
+}
+
 export default defineConfig(({ mode }) => ({
   base: './',
+  ...(mode === 'android-production' && {
+    envPrefix: [],
+    define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(productionApiOrigin(mode)) },
+  }),
   plugins: [
     vue(),
+    mode === 'android-production' && {
+      name: 'android-production-html',
+      transformIndexHtml: () => [
+        { tag: 'meta', attrs: { name: 'gaso-build', content: 'android-production' } },
+      ],
+    },
     VitePWA({
-      disable: mode === 'native',
+      disable: ['native', 'android-production'].includes(mode),
       registerType: 'prompt',
       injectRegister: false,
       manifest: {

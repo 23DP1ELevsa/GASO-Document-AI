@@ -1,5 +1,6 @@
 import { accountHeaders, accountRequestSignal, checkAccountResponse } from '../auth/scope.js'
 import { responseErrorCode } from '../apiErrors.js'
+import { apiRequest } from '../api.js'
 
 const prefix = '/api/storage/v1'
 
@@ -23,7 +24,7 @@ export async function storageRequest(path, { method = 'GET', body, signal } = {}
   if (signal) signals.push(signal)
   let response
   try {
-    response = await fetch(prefix + path, {
+    response = await apiRequest(prefix + path, {
       method,
       headers,
       body,
@@ -37,6 +38,7 @@ export async function storageRequest(path, { method = 'GET', body, signal } = {}
   }
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
+    lifetime.throwIfAborted()
     const error = new StorageError(responseErrorCode(payload, response.status), response.status)
     checkAccountResponse(error)
     throw error

@@ -1,16 +1,20 @@
 <?php
 
 use App\DocumentStorage\StorageFailure;
+use App\Http\Controllers\ReadinessController;
 use App\Http\Middleware\AuthenticatedCsrf;
 use App\Http\Middleware\ControlSessionCookies;
 use App\Http\Middleware\DocumentAiBodyLimit;
 use App\Http\Middleware\LocalApiAccess;
+use App\Http\Middleware\TrustRailwayProxy;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Middleware\ValidatePostSize;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use MongoDB\Driver\Exception\CommandException;
 use MongoDB\Exception\Exception;
@@ -21,10 +25,11 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
-        health: '/up',
+        then: fn () => Route::get('/up', ReadinessController::class),
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->prepend([LocalApiAccess::class, ControlSessionCookies::class]);
+        $middleware->remove(TrustProxies::class);
+        $middleware->prepend([TrustRailwayProxy::class, LocalApiAccess::class, ControlSessionCookies::class]);
         $middleware->statefulApi();
         $middleware->web(replace: [ValidateCsrfToken::class => AuthenticatedCsrf::class]);
         $middleware->redirectGuestsTo(fn ($request) => $request->is('api/*') ? null : '/');

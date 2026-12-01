@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { t } from '../locales'
 import { account } from '../features/auth/scope.js'
 import { restoreSession } from '../features/auth/session.js'
+import { mobileApi } from '../features/api.js'
 
 const router = createRouter({
   // Hash navigation works in Capacitor and on static hosting without rewrites.
@@ -51,6 +52,7 @@ router.beforeEach(async (to) => {
   await restoreSession()
   if (!account.value && !to.meta.guest) return { name: 'login' }
   if (account.value && to.meta.guest) return { name: 'home' }
+  if (mobileApi && to.name === 'register') return { name: 'login' }
 })
 router.afterEach(async (to, from) => {
   document.title = `${t(`nav.${to.name}`)} · ${t('app.name')}`

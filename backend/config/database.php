@@ -34,7 +34,7 @@ return [
         'mongodb' => [
             'driver' => 'mongodb',
             'dsn' => env('MONGODB_URI'),
-            'database' => env('MONGODB_DATABASE', 'gaso_document_ai'),
+            'database' => env('MONGODB_DATABASE', env('APP_ENV', 'production') === 'production' ? null : 'gaso_document_ai'),
             'options' => [
                 'serverSelectionTimeoutMS' => 3000,
                 'connectTimeoutMS' => 3000,

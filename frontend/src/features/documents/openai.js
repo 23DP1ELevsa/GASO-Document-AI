@@ -4,6 +4,7 @@ import { prepareAiImage, AI_IMAGE_LIMITS, abortAnalysis } from './aiImages.js'
 import { newId } from '../scanning/id.js'
 import { accountHeaders, accountRequestSignal, checkAccountResponse } from '../auth/scope.js'
 import { errorMessage, responseErrorCode } from '../apiErrors.js'
+import { apiRequest } from '../api.js'
 
 export class AiError extends Error {
   constructor(code) {
@@ -108,18 +109,22 @@ export async function requestAiAnalysis(
   try {
     abortAnalysis(controller.signal)
     onProgress({ phase: 'waiting' })
-    const response = await fetcher('/api/document-analysis', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...accountHeaders(),
+    const response = await apiRequest(
+      '/api/document-analysis',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...accountHeaders(),
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.any([controller.signal, lifetime]),
+        cache: 'no-store',
+        credentials: 'same-origin',
       },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.any([controller.signal, lifetime]),
-      cache: 'no-store',
-      credentials: 'same-origin',
-    })
+      fetcher,
+    )
     let data
     try {
       data = await response.json()

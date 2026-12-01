@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import { mobileApi } from '../api.js'
 
 export const account = shallowRef(null)
 export const accountEvents = new EventTarget()
@@ -42,6 +43,7 @@ export function csrfHeaders() {
 }
 
 export function accountHeaders() {
+  if (mobileApi) return {}
   const { id } = accountScope()
   return { ...csrfHeaders(), ...(id && { 'X-GASO-Account': id }) }
 }

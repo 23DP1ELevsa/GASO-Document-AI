@@ -26,7 +26,8 @@ final class ActiveAccount
             }
         }
         $token = $user->currentAccessToken();
-        if (! $user->isActive || ($token instanceof PersonalAccessToken
+        if (! $user->isActive || (app()->isProduction() && ! ($token instanceof PersonalAccessToken))
+            || ($token instanceof PersonalAccessToken
             && (! $token->expires_at || ! $token->can('documents')
                 || ! hash_equals((string) $user->sessionVersion, (string) $token->sessionVersion)))) {
             abort(401);

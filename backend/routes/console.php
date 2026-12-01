@@ -1,16 +1,100 @@
 <?php
 
+use App\Accounts\AccountRegistration;
 use App\DocumentStorage\IncompleteUploads;
 use App\DocumentStorage\LegacyAssignment;
 use App\DocumentStorage\StorageDatabase;
 use App\DocumentStorage\StorageFailure;
 use App\Http\Controllers\AccountController;
+use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('production:prepare', function (StorageDatabase $storage) {
+    $url = config('app.url');
+    $host = parse_url($url, PHP_URL_HOST);
+    $key = config('app.key');
+    $decodedKey = is_string($key) && str_starts_with($key, 'base64:')
+        ? base64_decode(substr($key, 7), true) : false;
+    if (! app()->isProduction() || config('app.debug')
+        || ! $host || ! filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+        || ! str_contains($host, '.') || filter_var($host, FILTER_VALIDATE_IP)
+        || ! in_array($url, ['https://'.$host, 'https://'.$host.'/'], true)
+        || strlen($decodedKey ?: '') !== 32
+        || config('cache.default') !== 'mongodb'
+        || config('session.driver') !== 'array' || ! config('session.secure')
+        || config('document_auth.token_minutes') < 1 || config('document_auth.token_minutes') > 480
+        || (config('document_ai.enabled') && (config('document_ai.provider') !== 'openai'
+            || ! config('document_ai.key') || ! config('document_ai.model')))) {
+        $this->error('Invalid production variables. See README.railway.md.');
+
+        return 1;
+    }
+
+    return $this->call('document-storage:check', ['--indexes' => true]);
+})->purpose('Validate the production configuration and initialize MongoDB indexes');
+
+Artisan::command('account:create-tester {email} {firstName} {lastName}', function (AccountRegistration $registration) {
+    if (! app()->isProduction() || ! $this->input->isInteractive()) {
+        $this->error('Run interactively on the production pilot backend.');
+
+        return 1;
+    }
+    $validator = Validator::make([
+        'email' => AccountController::normalizeEmail($this->argument('email')),
+        'firstName' => trim($this->argument('firstName')),
+        'lastName' => trim($this->argument('lastName')),
+        'password' => $this->secret('Temporary tester password', false),
+        'password_confirmation' => $this->secret('Confirm tester password', false),
+    ], AccountRegistration::rules());
+    if ($validator->fails()) {
+        foreach ($validator->errors()->all() as $error) {
+            $this->error($error);
+        }
+
+        return 1;
+    }
+    try {
+        $registration->create($validator->validated());
+    } catch (BulkWriteException $error) {
+        if ($error->getCode() !== 11000) {
+            throw $error;
+        }
+        $this->error('An account already exists for this email.');
+
+        return 1;
+    }
+    $this->info('Tester account created.');
+
+    return 0;
+})->purpose('Provision a synthetic pilot account without opening public registration');
+
+Artisan::command('account:revoke-tester {email} {--disable : Also disable future sign-ins}', function () {
+    if (! app()->isProduction()) {
+        $this->error('Run on the production pilot backend.');
+
+        return 1;
+    }
+    $changes = ['sessionVersion' => Str::random(40)];
+    if ($this->option('disable')) {
+        $changes['isActive'] = false;
+    }
+    if (User::where('email', AccountController::normalizeEmail($this->argument('email')))->update($changes) !== 1) {
+        $this->error('Tester account not found.');
+
+        return 1;
+    }
+    $this->info('Tester sessions revoked.');
+
+    return 0;
+})->purpose('Invalidate all sessions for a pilot account');
 
 Artisan::command('document-storage:check {--indexes : Create storage indexes}', function (StorageDatabase $storage) {
     try {

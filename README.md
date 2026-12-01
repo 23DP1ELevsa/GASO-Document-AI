@@ -17,6 +17,8 @@ Pēc pieslēgšanās lietotājs pievieno dokumenta fotogrāfijas, pārskata AI a
 
 [MongoDB iestatīšana Windows un VS Code](docs/mongodb-windows.md)
 
+[Railway un Android produkcijas būvējuma instrukcija](README.railway.md)
+
 ## Palaišana no VS Code
 
 Atver projekta sakni Windows VS Code logā. Uzdevums izmanto WSL2 distribūciju `Ubuntu` ar PHP un Composer, kā arī Windows Node.js un npm. Pirmajai palaišanai sagatavo atkarības un `backend/.env`, izmantojot zemāk norādītās komandas.
@@ -98,7 +100,7 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 npm.cmd run android:open
 ```
 
-Android Studio izvēlies `app` un pievienoto tālruni, tad nospied **Run**. Ja ADB uzrāda vairākas ierīces, komandā `reverse` pirms darbības pievieno `-s` un tālruņa sērijas numuru. Šajā izstrādes konfigurācijā WebView izmanto `http://localhost:5173`, un Vite pārsūta `/api` uz Laravel portā 8000. Pēc atvienošanas atkārtoti izpildi `adb reverse`.
+Android Studio izvēlies `app`, `debug` būvējuma variantu un pievienoto tālruni, tad nospied **Run**. Ja ADB uzrāda vairākas ierīces, komandā `reverse` pirms darbības pievieno `-s` un tālruņa sērijas numuru. Šajā izstrādes konfigurācijā WebView izmanto `http://localhost:5173`, un Vite pārsūta `/api` uz Laravel portā 8000. Pēc atvienošanas atkārtoti izpildi `adb reverse`. Pēc produkcijas būvējuma vēlreiz izpildi `npm.cmd run android:sync`, lai pārslēgtu Android projektu uz Vite.
 
 Android PDF darbība **Saglabāt PDF** atver sistēmas dialogu mapes un faila nosaukuma izvēlei. **Atvērt PDF** izmanto PDF skatītāju vai lietotnes priekšskatījumu, un **Kopīgot PDF** atver Android kopīgošanas izvēlni. Pārlūkā saglabāšana sāk parasto lejupielādi.
 

@@ -44,6 +44,24 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
+def verifyReleaseAssets = tasks.register('verifyReleaseAssets') {
+    doLast {
+        def assetDir = file('src/main/assets')
+        def configFile = new File(assetDir, 'capacitor.config.json')
+        def config = configFile.isFile() ? new groovy.json.JsonSlurper().parse(configFile) : null
+        def index = new File(assetDir, 'public/index.html')
+        if (config?.server?.url != null || config?.server?.cleartext != false
+                || config?.server?.hostname != 'app.gaso.invalid' || config?.server?.androidScheme != 'https'
+                || config?.android?.webContentsDebuggingEnabled != false || config?.android?.allowMixedContent != false
+                || config?.android?.loggingBehavior != 'none'
+                || !index.isFile() || !index.text.contains('name="gaso-build" content="android-production"')
+                || new File(assetDir, 'public/sw.js').exists()) {
+            throw new GradleException('Run npm run android:sync:production before assembling a release.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn verifyReleaseAssets }
+
 try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {

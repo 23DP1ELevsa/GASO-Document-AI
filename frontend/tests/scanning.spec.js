@@ -504,6 +504,7 @@ test('saved images stay private offline and reopen without entering service-work
   await count(page, 0)
   await context.setOffline(false)
   await page.reload()
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
   await page.goto('/#/scan')
   await count(page, 1)
   await page.getByRole('button', { name: 'Atvērt 1. lapas priekšskatījumu' }).click()

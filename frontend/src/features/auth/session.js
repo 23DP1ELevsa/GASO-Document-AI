@@ -11,6 +11,14 @@ import {
   lockAccount,
 } from './scope.js'
 import { ApiError, authFailure, errorMessage } from '../apiErrors.js'
+import {
+  apiRequest,
+  forgetMobileToken,
+  hasMobileToken,
+  mobileApi,
+  restoreMobileToken,
+  saveMobileToken,
+} from '../api.js'
 import { clearNotifications, notify } from '../../composables/useNotifications.js'
 
 export const checkingSession = ref(true)
@@ -28,7 +36,7 @@ async function request(path, { method = 'GET', data, signal } = {}) {
   const timeout = AbortSignal.timeout(15_000)
   let response
   try {
-    response = await fetch('/api/auth/' + path, {
+    response = await apiRequest((mobileApi ? '/api/auth/mobile/' : '/api/auth/') + path, {
       method,
       body: data ? JSON.stringify(data) : undefined,
       headers: {
@@ -44,6 +52,7 @@ async function request(path, { method = 'GET', data, signal } = {}) {
     signal?.throwIfAborted()
     throw new ApiError(timeout.aborted ? 'timeout' : 'network')
   }
+  signal?.throwIfAborted()
   if (response.status === 204) return
   const result = await response.json().catch(() => null)
   signal?.throwIfAborted()
@@ -61,6 +70,17 @@ function assertUser(user) {
     throw new ApiError('invalid_response')
 }
 
+async function acceptMobileSession(result, expectedId) {
+  assertUser(result?.user)
+  if (expectedId && result.user.id !== expectedId) throw new ApiError('invalid_response')
+  try {
+    await saveMobileToken(result.token)
+  } catch {
+    throw new ApiError('secure_session_unavailable')
+  }
+  return result.user
+}
+
 function showSessionNotice(code) {
   sessionMessage.value = code
   notify('warning', errorMessage(code, 'auth'), {
@@ -76,6 +96,7 @@ function reloadTo(hash) {
 
 function refresh() {
   if (refreshing || changingAccount) return refreshing
+  if (mobileApi && !hasMobileToken()) return
   const signal = accountRequestSignal()
   refreshing = (async () => {
     try {
@@ -93,6 +114,7 @@ function refresh() {
       if (changingAccount || signal.aborted) return
       if (account.value || error.code !== 'unauthenticated')
         showSessionNotice(error.code || 'network')
+      if (mobileApi && !account.value && error.status === 401) await forgetMobileToken()
       lockAccount()
     } finally {
       refreshing = null
@@ -103,8 +125,10 @@ function refresh() {
 
 export function restoreSession() {
   if (initialSession) return initialSession
-  accountEvents.addEventListener('locked', () => {
+  accountEvents.addEventListener('locked', async () => {
     if (!changingAccount && navigator.onLine) {
+      if (mobileApi && (!sessionMessage.value || sessionMessage.value === 'unauthenticated'))
+        await forgetMobileToken()
       try {
         sessionStorage.setItem(SESSION_NOTICE, sessionMessage.value || 'unauthenticated')
       } catch {
@@ -148,7 +172,12 @@ export function restoreSession() {
   setInterval(() => {
     if (account.value && !document.hidden) refresh()
   }, 60_000)
-  initialSession = refresh().finally(() => {
+  const startup = mobileApi
+    ? restoreMobileToken()
+        .then(() => refresh())
+        .catch(() => showSessionNotice('secure_session_unavailable'))
+    : refresh()
+  initialSession = startup.finally(() => {
     checkingSession.value = false
   })
   return initialSession
@@ -158,20 +187,9 @@ export async function enterAccount(mode, data) {
   if (changingAccount || account.value) return
   changingAccount = true
   try {
-    if (!guestCsrfReady || !csrfHeaders()['X-XSRF-TOKEN']) {
-      await request('csrf-cookie')
-      guestCsrfReady = true
-    }
-    let user
-    try {
-      user = await request(mode, { method: 'POST', data })
-    } catch (error) {
-      if (error.code !== 'csrf_expired' || !csrfHeaders()['X-XSRF-TOKEN']) throw error
-      guestCsrfReady = false
-      await request('csrf-cookie')
-      user = await request(mode, { method: 'POST', data })
-      guestCsrfReady = true
-    }
+    const user = mobileApi
+      ? await acceptMobileSession(await request(mode, { method: 'POST', data }))
+      : await enterBrowserAccount(mode, data)
     assertUser(user)
     clearNotifications()
     sessionMessage.value = ''
@@ -187,6 +205,24 @@ export async function enterAccount(mode, data) {
   }
 }
 
+async function enterBrowserAccount(mode, data) {
+  if (!guestCsrfReady || !csrfHeaders()['X-XSRF-TOKEN']) {
+    await request('csrf-cookie')
+    guestCsrfReady = true
+  }
+  let user
+  try {
+    user = await request(mode, { method: 'POST', data })
+  } catch (error) {
+    if (error.code !== 'csrf_expired' || !csrfHeaders()['X-XSRF-TOKEN']) throw error
+    guestCsrfReady = false
+    await request('csrf-cookie')
+    user = await request(mode, { method: 'POST', data })
+    guestCsrfReady = true
+  }
+  return user
+}
+
 export async function logoutAccount() {
   changingAccount = true
   cancelAccountRequests()
@@ -194,7 +230,7 @@ export async function logoutAccount() {
     try {
       await request('logout', { method: 'POST' })
     } catch (error) {
-      if (error.status !== 419) throw error
+      if (mobileApi || error.status !== 419) throw error
       await request('csrf-cookie')
       await request('logout', { method: 'POST' })
     }
@@ -205,16 +241,40 @@ export async function logoutAccount() {
       throw error
     }
   }
+  if (mobileApi) await forgetMobileToken()
   lockAccount()
   authChannel?.postMessage({ accountId: null })
   reloadTo('#/login')
 }
 
 export async function accountAction(path, options) {
+  const rotating = mobileApi && ['password', 'sessions/revoke'].includes(path)
+  if (rotating) {
+    changingAccount = true
+    cancelAccountRequests()
+  }
   try {
-    return await request(path, { ...options, signal: accountRequestSignal() })
+    const result = await request(path, { ...options, signal: accountRequestSignal() })
+    if (rotating) {
+      try {
+        await acceptMobileSession(result, account.value?.id)
+      } catch (error) {
+        await forgetMobileToken()
+        changingAccount = false
+        lockAccount()
+        throw error
+      }
+      return
+    }
+    return result
   } catch (error) {
+    if (rotating) changingAccount = false
     checkAccountResponse(error)
     throw error
+  } finally {
+    if (rotating) {
+      changingAccount = false
+      if (account.value) accountEvents.dispatchEvent(new Event('resume-requests'))
+    }
   }
 }

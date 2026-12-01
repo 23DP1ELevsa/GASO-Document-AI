@@ -1,11 +1,23 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\DocumentAnalysisController;
 use App\Http\Controllers\DocumentStorageController;
 use App\Http\Middleware\ActiveAccount;
 use App\Http\Middleware\DocumentAiAccess;
 use App\Http\Middleware\DocumentStorageAccess;
 use Illuminate\Support\Facades\Route;
+
+Route::prefix('auth/mobile')->name('account.mobile.')->controller(AccountController::class)->group(function () {
+    Route::post('login', 'login')->middleware('throttle:account-login')->name('login');
+    Route::middleware(['auth:sanctum', ActiveAccount::class])->group(function () {
+        Route::get('me', 'me')->name('me');
+        Route::get('stats', 'stats');
+        Route::post('logout', 'logout')->name('logout');
+        Route::put('password', 'password')->middleware('throttle:account-password')->name('password');
+        Route::post('sessions/revoke', 'revoke')->name('revoke');
+    });
+});
 
 Route::post('/document-analysis', DocumentAnalysisController::class)
     ->middleware(['auth:sanctum', ActiveAccount::class, DocumentAiAccess::class, 'throttle:document-analysis']);

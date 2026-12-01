@@ -10,17 +10,10 @@ final class DocumentStorageAccess
 {
     public function handle(Request $request, Closure $next)
     {
-        $origin = $request->header('Origin');
         $writes = ! in_array($request->method(), ['GET', 'HEAD'], true);
 
-        // This boundary can be replaced by Sanctum and per-owner policies.
-        if (! app()->environment(['local', 'testing'])
-            || ! in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true)
-            || ! in_array($request->getHost(), ['localhost', '127.0.0.1', '::1', '[::1]'], true)
-            || $request->header('Sec-Fetch-Site') === 'cross-site'
-            || $request->header('X-GASO-Storage') !== '1'
-            || ($origin !== null && ! in_array($origin, config('document_storage.origins'), true))
-            || ($writes && $origin === null)) {
+        if ($request->header('X-GASO-Storage') !== '1'
+            || (! app()->isProduction() && $writes && $request->header('Origin') === null)) {
             throw new StorageFailure('access_denied', 403);
         }
 

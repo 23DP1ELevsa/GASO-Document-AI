@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Accounts\AccountRegistration;
 use App\Accounts\AccountSessions;
 use App\DocumentStorage\DocumentStorage;
+use App\Models\PersonalAccessToken;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -26,7 +27,7 @@ final class AccountController extends Controller
         return is_string($value) ? strtolower(trim($value)) : $value;
     }
 
-    public function register(Request $request)
+    public function register(Request $request, AccountRegistration $registration)
     {
         $request->merge(['email' => self::normalizeEmail($request->input('email'))]);
         foreach (['firstName', 'lastName'] as $field) {
@@ -34,32 +35,9 @@ final class AccountController extends Controller
                 $request->merge([$field => trim($request->input($field))]);
             }
         }
-        $values = $request->validate([
-            'firstName' => ['required', 'string', 'max:80'],
-            'lastName' => ['required', 'string', 'max:80'],
-            'email' => ['bail', 'required', 'string', 'max:254', 'email:rfc', function ($field, $value, $fail) {
-                [$local, $domain] = explode('@', $value, 2);
-                $allowed = strtolower(config('document_auth.email_domain'));
-                if ($domain !== $allowed || preg_match(config('document_auth.email_local_pattern'), $local) !== 1) {
-                    $fail("Ievadiet darba e-pastu paredzētajā formātā vards.uzvards@$allowed.");
-                }
-            }],
-            'password' => $this->passwordRules(),
-        ], $this->messages());
-
-        // Also enforce uniqueness when registration is called before manual index setup.
-        $user = new User;
-        $user->getConnection()->getMongoDB()->selectCollection('users')->createIndex(['email' => 1], ['unique' => true]);
-        $user->fill(Arr::except($values, ['password']))->forceFill([
-            'password' => Hash::driver('argon2id')->make($values['password']),
-            'email_verified_at' => null,
-            'role' => 'employee',
-            'isActive' => true,
-            'lastLoginAt' => now(),
-            'sessionVersion' => Str::random(40),
-        ]);
+        $values = $request->validate(AccountRegistration::rules(), $this->messages());
         try {
-            $user->save();
+            $user = $registration->create($values);
         } catch (BulkWriteException $error) {
             if ($error->getCode() !== 11000) {
                 throw $error;
@@ -84,6 +62,9 @@ final class AccountController extends Controller
             $this->rejectField('credentials_invalid', 'email', self::LOGIN_ERROR);
         }
         $user->forceFill(['lastLoginAt' => now()])->save();
+        if ($request->routeIs('account.mobile.login')) {
+            return $this->mobileSession($user);
+        }
         $this->sessions->start($request, $user);
 
         return response()->json($this->profile($user));
@@ -101,6 +82,13 @@ final class AccountController extends Controller
 
     public function logout(Request $request)
     {
+        if ($request->routeIs('account.mobile.logout')) {
+            $token = $request->user()->currentAccessToken();
+            abort_unless($token instanceof PersonalAccessToken, 401);
+            $token->delete();
+
+            return response()->noContent();
+        }
         $this->sessions->revoke($request);
         Auth::guard('web')->logout();
         $request->session()->invalidate();
@@ -113,7 +101,7 @@ final class AccountController extends Controller
     {
         $values = $request->validate([
             'current_password' => ['required', 'string', 'max:1024'],
-            'password' => $this->passwordRules(),
+            'password' => AccountRegistration::passwordRules(),
         ], $this->messages());
         $user = $request->user();
         if (! Hash::driver('argon2id')->check($values['current_password'], $user->password)) {
@@ -141,15 +129,28 @@ final class AccountController extends Controller
     private function rotate(Request $request, array $changes = [])
     {
         $user = $request->user();
+        $previousVersion = $user->sessionVersion;
         $changes['sessionVersion'] = Str::random(40);
-        if (User::whereKey($user->getKey())->where('sessionVersion', $user->sessionVersion)
+        if (User::whereKey($user->getKey())->where('sessionVersion', $previousVersion)
             ->where('isActive', true)->update($changes) !== 1) {
             abort(401);
         }
-        $user->tokens()->delete();
-        $this->sessions->start($request, $user->forceFill($changes));
+        $user->tokens()->where('sessionVersion', $previousVersion)->delete();
+        $user->forceFill($changes);
+        if ($request->routeIs('account.mobile.password', 'account.mobile.revoke')) {
+            return $this->mobileSession($user);
+        }
+        $this->sessions->start($request, $user);
 
         return response()->noContent();
+    }
+
+    private function mobileSession(User $user)
+    {
+        return response()->json([
+            'user' => $this->profile($user),
+            'token' => $user->issueDeviceToken('Android')->plainTextToken,
+        ]);
     }
 
     private function profile(User $user): array
@@ -163,11 +164,6 @@ final class AccountController extends Controller
             'createdAt' => $user->created_at?->toISOString(),
             'emailVerifiedAt' => $user->email_verified_at?->toISOString(),
         ];
-    }
-
-    private function passwordRules(): array
-    {
-        return ['required', 'string', 'min:12', 'max:1024', 'confirmed'];
     }
 
     private function messages(): array

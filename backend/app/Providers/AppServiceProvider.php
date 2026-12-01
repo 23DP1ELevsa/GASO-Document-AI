@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Http\Controllers\AccountController;
 use App\Models\PersonalAccessToken;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
@@ -33,11 +34,24 @@ class AppServiceProvider extends ServiceProvider
             $email = AccountController::normalizeEmail($request->input('email'));
 
             return [
-                Limit::perMinute(30)->by('ip:'.$request->ip()),
+                Limit::perMinute(30)->by('ip:'.$this->clientIp($request)),
                 Limit::perMinute(5)->by('email:'.hash('sha256', is_string($email) ? $email : '')),
             ];
         });
         RateLimiter::for('account-register', fn ($request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('account-password', fn ($request) => Limit::perMinute(5)->by($request->user()->getAuthIdentifier()));
+    }
+
+    private function clientIp(Request $request): ?string
+    {
+        if (app()->isProduction() && config('api_access.railway_proxy')) {
+            // Railway's public edge supplies this header. Forwarded-For is not trusted.
+            $ip = filter_var($request->header('X-Real-IP'), FILTER_VALIDATE_IP);
+            if ($ip !== false) {
+                return $ip;
+            }
+        }
+
+        return $request->ip();
     }
 }
