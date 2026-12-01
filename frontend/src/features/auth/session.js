@@ -4,10 +4,14 @@ import {
   accountEvents,
   accountHeaders,
   accountRequestSignal,
+  accountScope,
   cancelAccountRequests,
   checkAccountResponse,
+  csrfHeaders,
   lockAccount,
 } from './scope.js'
+import { ApiError, authFailure, errorMessage } from '../apiErrors.js'
+import { clearNotifications, notify } from '../../composables/useNotifications.js'
 
 export const checkingSession = ref(true)
 export const sessionMessage = ref('')
@@ -16,18 +20,10 @@ let refreshing
 let authChannel
 let changingAccount = false
 
-const messages = {
-  access_denied: 'Piekļuve kontam ir pieejama tikai atļautajā lokālajā vidē.',
-  csrf_expired: 'Sesijas drošības pārbaude neizdevās. Mēģiniet vēlreiz.',
-  rate_limit: 'Pārāk daudz mēģinājumu. Uzgaidiet un mēģiniet vēlreiz.',
-  unauthenticated: 'Sesija ir beigusies. Pieslēdzieties vēlreiz.',
-  offline: 'Lai piekļūtu kontam un dokumentiem, nepieciešams savienojums ar serveri.',
-  storage_unavailable: 'Kontu datubāze nav pieejama. Mēģiniet vēlreiz.',
-  unavailable: 'Neizdevās sazināties ar serveri. Mēģiniet vēlreiz.',
-}
+const SESSION_NOTICE = 'gaso:session-notice'
 
 async function request(path, { method = 'GET', data, signal } = {}) {
-  if (!navigator.onLine) throw new Error(messages.offline)
+  if (!navigator.onLine) throw new ApiError('offline')
   const timeout = AbortSignal.timeout(15_000)
   let response
   try {
@@ -45,17 +41,31 @@ async function request(path, { method = 'GET', data, signal } = {}) {
     })
   } catch {
     signal?.throwIfAborted()
-    throw new Error(messages.unavailable)
+    throw new ApiError(timeout.aborted ? 'timeout' : 'network')
   }
   if (response.status === 204) return
-  const result = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    const error = new Error(messages[result.error?.code] || messages.unavailable)
-    error.status = response.status
-    error.fields = result.errors
-    throw error
-  }
+  const result = await response.json().catch(() => null)
+  signal?.throwIfAborted()
+  if (timeout.aborted) throw new ApiError('timeout', response.status)
+  if (!response.ok) throw authFailure(result, response.status, path)
+  if (result === null) throw new ApiError('invalid_response', response.status)
   return result
+}
+
+function assertUser(user) {
+  if (
+    !/^[a-f0-9]{24}$/.test(user?.id ?? '') ||
+    ['firstName', 'lastName', 'email'].some((key) => typeof user[key] !== 'string')
+  )
+    throw new ApiError('invalid_response')
+}
+
+function showSessionNotice(code) {
+  sessionMessage.value = code
+  notify('warning', errorMessage(code, 'auth'), {
+    sticky: true,
+    action: { label: 'Pārbaudīt sesiju vēlreiz', run: () => void refresh() },
+  })
 }
 
 function reloadTo(hash) {
@@ -74,14 +84,14 @@ function refresh() {
         lockAccount()
         return
       }
-      if (typeof user.id !== 'string' || !/^[a-f0-9]{24}$/.test(user.id)) {
-        throw new Error(messages.unavailable)
-      }
+      assertUser(user)
       account.value = user
+      if (sessionMessage.value) clearNotifications()
       sessionMessage.value = ''
     } catch (error) {
       if (changingAccount || signal.aborted) return
-      if (error.status !== 401) sessionMessage.value = error.message
+      if (account.value || error.code !== 'unauthenticated')
+        showSessionNotice(error.code || 'network')
       lockAccount()
     } finally {
       refreshing = null
@@ -93,8 +103,22 @@ function refresh() {
 export function restoreSession() {
   if (initialSession) return initialSession
   accountEvents.addEventListener('locked', () => {
-    if (!changingAccount && navigator.onLine) reloadTo('#/login')
+    if (!changingAccount && navigator.onLine) {
+      try {
+        sessionStorage.setItem(SESSION_NOTICE, sessionMessage.value || 'unauthenticated')
+      } catch {
+        // The next page still requires sign-in.
+      }
+      reloadTo('#/login')
+    }
   })
+  try {
+    const notice = sessionStorage.getItem(SESSION_NOTICE)
+    sessionStorage.removeItem(SESSION_NOTICE)
+    if (notice) showSessionNotice(notice)
+  } catch {
+    // Session verification works without browser storage.
+  }
   if ('BroadcastChannel' in window) {
     authChannel = new BroadcastChannel('gaso-account')
     authChannel.onmessage = ({ data }) => {
@@ -110,12 +134,14 @@ export function restoreSession() {
     if (persisted) location.reload()
   })
   window.addEventListener('offline', () => {
-    sessionMessage.value = messages.offline
+    showSessionNotice('offline')
     lockAccount()
   })
   window.addEventListener('online', () => {
-    if (!account.value && sessionMessage.value === messages.offline) {
-      sessionMessage.value = 'Savienojums atjaunots. Pārbaudiet sesiju vēlreiz vai pieslēdzieties.'
+    if (!account.value && sessionMessage.value === 'offline') {
+      clearNotifications()
+      sessionMessage.value = ''
+      notify('info', 'Savienojums atjaunots. Varat pierakstīties.')
     }
   })
   setInterval(() => {
@@ -128,15 +154,31 @@ export function restoreSession() {
 }
 
 export async function enterAccount(mode, data) {
+  if (changingAccount || account.value) return
   changingAccount = true
   try {
-    await request('csrf-cookie')
-    const user = await request(mode, { method: 'POST', data })
+    const hasToken = Boolean(csrfHeaders()['X-XSRF-TOKEN'])
+    if (!hasToken) await request('csrf-cookie')
+    let user
+    try {
+      user = await request(mode, { method: 'POST', data })
+    } catch (error) {
+      if (error.code !== 'csrf_expired' || !hasToken) throw error
+      await request('csrf-cookie')
+      user = await request(mode, { method: 'POST', data })
+    }
+    assertUser(user)
+    clearNotifications()
+    sessionMessage.value = ''
     authChannel?.postMessage({ accountId: user.id })
-    reloadTo('#/')
-  } catch (error) {
+    if (accountScope().signal.aborted) {
+      // An offline lock ended the old data scope. A new page starts a fresh scope.
+      reloadTo('#/')
+      return
+    }
+    account.value = user
+  } finally {
     changingAccount = false
-    throw error
   }
 }
 

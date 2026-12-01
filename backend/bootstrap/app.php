@@ -64,7 +64,27 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
             if ($request->is('api/auth/*') && $error instanceof ValidationException) {
-                return response()->json(['errors' => $error->errors()], 422)->header('Cache-Control', 'no-store');
+                if ($error->getResponse()) {
+                    return $error->getResponse();
+                }
+                $fields = [];
+                $failed = $error->validator->failed();
+                foreach (array_keys($error->errors()) as $field) {
+                    $rule = array_key_first($failed[$field] ?? []);
+                    $fields[$field] = match (true) {
+                        $rule === 'Required' => 'required',
+                        $rule === 'Email' => 'invalid_email',
+                        $rule === 'Confirmed' => 'confirmed',
+                        $rule === 'Min' && $field === 'password' => 'password_weak',
+                        $field === 'email' && $rule === null => 'work_email',
+                        default => 'invalid_value',
+                    };
+                }
+
+                return response()->json([
+                    'error' => ['code' => 'validation_failed', 'fields' => $fields],
+                    'errors' => $error->errors(),
+                ], 422)->header('Cache-Control', 'no-store');
             }
             [$status, $code] = match (true) {
                 $error instanceof AuthenticationException => [401, 'unauthenticated'],

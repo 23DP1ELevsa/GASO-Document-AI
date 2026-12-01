@@ -1,4 +1,7 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { notify } from '../../composables/useNotifications.js'
+import { errorMessage } from '../apiErrors.js'
+import { syncEntries } from './storageStatus.js'
 import { newId } from '../scanning/id.js'
 import { accountEvents, accountKey, accountScope } from '../auth/scope.js'
 import {
@@ -33,7 +36,7 @@ import {
 export const serverStorageEnabled = ref(syncEnabled())
 export const storageConnection = ref('unchecked')
 export const storageAction = ref('')
-export const syncEntries = shallowRef([])
+export { syncEntries }
 export const syncPaused = ref(isSyncPaused())
 export const syncProgress = shallowRef(null)
 let controller
@@ -42,21 +45,8 @@ let started = false
 let requestsSuspended = false
 let queuedDuringAction = false
 const endpoint = (kind, id) => '/' + kind + '/' + encodeURIComponent(id)
-
-export const storageLabels = {
-  local: 'Saglabāts ierīcē',
-  pending: 'Gaida sinhronizāciju',
-  syncing: 'Sinhronizē…',
-  synced: 'Saglabāts serverī',
-  error: 'Sinhronizācijas kļūda',
-  conflict: 'Datu konflikts',
-}
-
-export function storageLabel(kind, id) {
-  return storageLabels[
-    syncEntries.value.find((entry) => entry.id === syncKey(kind, id))?.status || 'local'
-  ]
-}
+const unavailable = (error) => ['storage_unavailable', 'network', 'timeout'].includes(error.code)
+const queued = (entry) => ['pending', 'error', 'syncing'].includes(entry.status)
 
 async function refreshEntries() {
   const entries = await listEntries()
@@ -229,7 +219,7 @@ async function recordError(entry, error, signal) {
         : null,
     )
   }
-  if (signal.aborted || error.code === 'storage_unavailable') throw error
+  if (signal.aborted || unavailable(error)) throw error
 }
 
 async function recover(entry, signal) {
@@ -309,7 +299,7 @@ async function transferImages(files, signal) {
         bytes: syncProgress.value.bytes + blob.size,
       })
     } catch (error) {
-      if (signal.aborted || error.code === 'storage_unavailable') throw error
+      if (signal.aborted || unavailable(error)) throw error
       errors.set(hash, error)
     }
   })
@@ -318,10 +308,11 @@ async function transferImages(files, signal) {
 
 async function flush(signal) {
   if (!serverStorageEnabled.value || syncPaused.value) return
-  const entries = (await listEntries()).filter((entry) =>
-    ['pending', 'error', 'syncing'].includes(entry.status),
-  )
-  if (!entries.length) return
+  const entries = (await listEntries()).filter(queued)
+  if (!entries.length) {
+    syncProgress.value = null
+    return
+  }
   syncProgress.value = {
     phase: 'prepare',
     totalRoots: entries.length,
@@ -389,7 +380,7 @@ async function flush(signal) {
     )
     updateProgress({ phase: syncProgress.value.roots === entries.length ? 'done' : 'partial' })
   } catch (error) {
-    if (error.code === 'storage_unavailable') storageConnection.value = error.code
+    if (unavailable(error)) storageConnection.value = error.code
     updateProgress({ phase: syncPaused.value ? 'paused' : 'interrupted' })
     throw error
   }
@@ -548,6 +539,7 @@ function schedule(delay = 400) {
     !accountScope().id ||
     !serverStorageEnabled.value ||
     syncPaused.value ||
+    !syncEntries.value.some(queued) ||
     !navigator.onLine
   )
     return
@@ -561,6 +553,14 @@ function schedule(delay = 400) {
 export function startStorage() {
   if (started) return
   started = true
+  let failureReported = false
+  watch(syncProgress, (progress) => {
+    if (progress?.phase === 'done') failureReported = false
+    if (!failureReported && ['partial', 'interrupted'].includes(progress?.phase)) {
+      failureReported = true
+      notify('error', errorMessage(storageConnection.value, 'storage'))
+    }
+  })
   accountEvents.addEventListener('cancel-requests', () => {
     requestsSuspended = true
     clearTimeout(retryTimer)
@@ -578,8 +578,9 @@ export function startStorage() {
     storageConnection.value = 'unchecked'
   })
   const update = () => {
-    refreshEntries().catch(() => {})
-    schedule()
+    void refreshEntries()
+      .then(() => schedule())
+      .catch(() => {})
   }
   const mode = () => {
     serverStorageEnabled.value = syncEnabled()

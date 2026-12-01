@@ -43,6 +43,12 @@ import {
   CircleCheck,
   Share2,
   Search,
+  Smartphone,
+  Cloud,
+  RefreshCw,
+  CircleAlert,
+  TriangleAlert,
+  Info,
 } from '@lucide/vue'
 defineProps({
   name: { type: String, required: true },
@@ -92,6 +98,12 @@ const icons = {
   circleCheck: CircleCheck,
   share: Share2,
   search: Search,
+  phone: Smartphone,
+  cloud: Cloud,
+  sync: RefreshCw,
+  error: CircleAlert,
+  warning: TriangleAlert,
+  info: Info,
 }
 </script>
 

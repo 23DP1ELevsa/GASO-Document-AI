@@ -182,13 +182,15 @@ test('cancellation and AI errors preserve scans and allow manual or scan-only ex
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Atcelt analīzi' })).toBeVisible()
   await page.getByRole('button', { name: 'Atcelt analīzi' }).click()
-  await expect(page.getByText('AI analīze atcelta. Dokumenta dati ir saglabāti.')).toBeVisible()
+  await expect(page.getByText('Dokumenta atpazīšana atcelta.')).toBeVisible()
   await page.unroute('**/api/document-analysis')
   await page.route('**/api/document-analysis', (route) =>
     route.fulfill({ status: 503, json: { error: { code: 'ai_disabled' } } }),
   )
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
-  await expect(page.getByText('AI analīze serverī nav ieslēgta.', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('Neizdevās atpazīt dokumentu. Mēģiniet vēlreiz.', { exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: /lokāli|Atpazīt tekstu/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Izlaist — saglabāt tikai skenējumu' }).click()
   await expect(page.getByRole('dialog', { name: 'PDF eksports', exact: true })).toBeVisible()

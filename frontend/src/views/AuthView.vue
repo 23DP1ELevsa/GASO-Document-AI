@@ -1,13 +1,20 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import AuthField from '../components/AuthField.vue'
 import PageHeading from '../components/PageHeading.vue'
-import { enterAccount, sessionMessage } from '../features/auth/session.js'
+import { enterAccount } from '../features/auth/session.js'
+import { account } from '../features/auth/scope.js'
+import { notify } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 
 const route = useRoute()
+const router = useRouter()
 const registration = computed(() => route.name === 'register')
+watch(account, (user) => {
+  if (user && route.meta.guest) void router.replace({ name: 'home' })
+})
 const form = reactive({
   firstName: '',
   lastName: '',
@@ -17,9 +24,7 @@ const form = reactive({
 })
 const formElement = ref(null)
 const errors = ref({})
-const message = ref('')
 const busy = ref(false)
-const retrySession = () => location.reload()
 
 const passwordMinimum = 12
 const passwordMaximum = 1024
@@ -90,7 +95,6 @@ async function focusInvalid() {
 
 async function submit(event) {
   if (busy.value) return
-  message.value = ''
   // Read the form to include values supplied by password managers and WebView autofill.
   const values = Object.fromEntries(new FormData(event.currentTarget))
   Object.assign(form, values)
@@ -101,13 +105,13 @@ async function submit(event) {
   try {
     await enterAccount(registration.value ? 'register' : 'login', values)
   } catch (error) {
-    busy.value = false
     if (error.fields) {
       errors.value = error.fields
       await focusInvalid()
-    } else {
-      message.value = error.message
     }
+    notify('error', errorMessage(error, 'auth'))
+  } finally {
+    busy.value = false
   }
 }
 
@@ -144,13 +148,6 @@ onUnmounted(() => {
           : 'Pieslēdzieties savai dokumentu darba videi.'
       "
     />
-    <div v-if="message || sessionMessage" class="auth-notice" role="alert">
-      <p>{{ message || sessionMessage }}</p>
-      <button v-if="sessionMessage && !message" type="button" @click="retrySession">
-        Pārbaudīt sesiju vēlreiz
-      </button>
-    </div>
-
     <form
       ref="formElement"
       class="auth-form"

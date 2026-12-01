@@ -9,7 +9,7 @@ import {
   watch,
 } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { VDialog } from 'vuetify/components'
+import { VDialog } from 'vuetify/components/VDialog'
 import MobileStepFooter from './MobileStepFooter.vue'
 import ExportComplete from './ExportComplete.vue'
 import { useBlobUrl } from '../composables/useBlobUrl.js'
@@ -24,6 +24,8 @@ import { readImageRecord } from '../features/scanning/draftRepository.js'
 import { processingJob } from '../features/processing/processor.js'
 import { ScanError, errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
+import { notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 
 const props = defineProps({
   controller: Object,
@@ -44,7 +46,7 @@ const confirmed = computed(
 const options = ref({ ...DEFAULT_PDF_OPTIONS, ...props.initialOptions }),
   working = ref(false),
   error = ref('')
-const { action, error: deliveryError, feedback, reset, run } = usePdfDelivery()
+const { action, error: deliveryError, reset, run } = usePdfDelivery()
 const recording = ref(false)
 const downloading = computed(() => Boolean(action.value) || recording.value)
 const completed = ref(false),
@@ -53,6 +55,7 @@ const completed = ref(false),
   historyError = ref('')
 const preview = ref(false)
 const advancedOpen = ref(false)
+notifyFeedback({ error, warning: historyError })
 const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 watch(completed, (value) => emit('complete', value), { flush: 'sync' })
 const progress = ref({ phase: 'information', completed: 0, total: 0 })
@@ -92,8 +95,8 @@ watch([working, downloading], () => emit('busy', working.value || downloading.va
 })
 function message(reason) {
   return reason instanceof ScanError || reason?.name === 'QuotaExceededError'
-    ? t(`scan.errors.${errorCode(reason)}`)
-    : t(`pdf.errors.${pdfErrorCode(reason)}`)
+    ? errorMessage(errorCode(reason), 'scan')
+    : errorMessage(pdfErrorCode(reason), 'pdf')
 }
 async function generate() {
   if (!canGenerate.value) return
@@ -133,7 +136,8 @@ async function deliver(kind) {
     const outcome = await run(kind, blob.value, prepared.metadata.filename, async () => {
       try {
         await verifyExport(props.controller, prepared)
-        if (disposed || snapshot.value !== prepared) throw new Error(t('pdf.errors.sourceChanged'))
+        if (disposed || snapshot.value !== prepared)
+          throw Object.assign(new Error(), { code: 'sourceChanged' })
       } catch (reason) {
         stale = true
         throw reason
@@ -311,7 +315,6 @@ onScopeDispose(() => {
           <p v-if="error || deliveryError" class="scan-error" role="alert">
             {{ error || deliveryError }}
           </p>
-          <p v-if="feedback" role="status">{{ feedback }}</p>
           <section
             v-if="result"
             class="pdf-preview"

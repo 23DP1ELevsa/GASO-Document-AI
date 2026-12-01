@@ -1,4 +1,5 @@
 import { accountHeaders, accountRequestSignal, checkAccountResponse } from '../auth/scope.js'
+import { responseErrorCode } from '../apiErrors.js'
 
 const prefix = '/api/storage/v1'
 
@@ -17,7 +18,8 @@ export async function storageRequest(path, { method = 'GET', body, signal } = {}
     body = JSON.stringify(body)
   }
   const lifetime = accountRequestSignal()
-  const signals = [lifetime, AbortSignal.timeout(60_000)]
+  const timeout = AbortSignal.timeout(path === '/status' ? 12_000 : 60_000)
+  const signals = [lifetime, timeout]
   if (signal) signals.push(signal)
   let response
   try {
@@ -31,12 +33,13 @@ export async function storageRequest(path, { method = 'GET', body, signal } = {}
     })
   } catch (error) {
     if (signal?.aborted || lifetime.aborted) throw error
-    throw new StorageError('storage_unavailable')
+    throw new StorageError(timeout.aborted ? 'timeout' : 'network')
   }
   if (!response.ok) {
-    checkAccountResponse(response)
     const payload = await response.json().catch(() => null)
-    throw new StorageError(payload?.error?.code || 'storage_unavailable', response.status)
+    const error = new StorageError(responseErrorCode(payload, response.status), response.status)
+    checkAccountResponse(error)
+    throw error
   }
   lifetime.throwIfAborted()
   return response

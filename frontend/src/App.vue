@@ -3,11 +3,12 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from './components/AppIcon.vue'
 import AppHeader from './components/AppHeader.vue'
+import AppNotification from './components/AppNotification.vue'
 import { t } from './locales'
 import { useAppearance } from './composables/useAppearance'
 import { usePwa } from './composables/usePwa'
-import { useScanSession } from './features/scanning/useScanSession'
-import { startStorage } from './features/storage/sync.js'
+import { hasUnsavedChanges } from './features/scanning/scanActivity.js'
+import { notify, notifyFeedback } from './composables/useNotifications.js'
 import { account } from './features/auth/scope.js'
 import { checkingSession } from './features/auth/session.js'
 
@@ -16,7 +17,15 @@ const router = useRouter()
 const activeView = shallowRef(null)
 const { isDark, setTheme, storageUnavailable } = useAppearance()
 const { updateAvailable, offlineError, update } = usePwa()
-const { hasUnsavedChanges } = useScanSession()
+const offlineWarning = computed(() => (offlineError.value ? t('pwa.error') : ''))
+notifyFeedback({ warning: offlineWarning })
+watch(
+  storageUnavailable,
+  (unavailable) => {
+    if (unavailable) notify('warning', t('app.storageWarning'), { sticky: true })
+  },
+  { immediate: true },
+)
 const protectChanges = (event) => {
   if (hasUnsavedChanges.value) {
     event.preventDefault()
@@ -32,9 +41,12 @@ const connectionChanged = () => {
 }
 const focusMain = () => document.getElementById('main-content')?.focus()
 watch(
-  account,
-  (user, previous) => {
-    if (user) startStorage()
+  () => account.value?.id,
+  (id, previous) => {
+    if (id)
+      void import('./features/storage/sync.js').then(({ startStorage }) => {
+        if (account.value?.id === id) startStorage()
+      })
     else if (previous && !navigator.onLine) router.replace({ name: 'login' })
   },
   { immediate: true },
@@ -95,17 +107,12 @@ function goBack() {
           </button>
         </template>
       </AppHeader>
+      <AppNotification />
       <v-main id="main-content" class="main-content" tabindex="-1">
         <div v-if="updateAvailable" class="update-banner" role="status">
           <span>{{ t('pwa.update') }}</span
           ><v-btn size="small" color="primary" @click="updateSafely">{{ t('pwa.reload') }}</v-btn>
         </div>
-        <v-alert v-if="storageUnavailable" type="warning" variant="tonal" class="mb-4">{{
-          t('app.storageWarning')
-        }}</v-alert>
-        <v-alert v-if="offlineError" type="warning" variant="tonal" class="mb-4">{{
-          t('pwa.error')
-        }}</v-alert>
         <div v-if="checkingSession" class="account-loading" role="status">
           <v-progress-circular indeterminate size="26" color="primary" />
           <span>Pārbauda sesiju…</span>

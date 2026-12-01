@@ -214,11 +214,6 @@ function add() {
         </p>
         <p class="attribute-evidence">{{ field.evidence }}</p>
       </div>
-      <p v-if="document.analysis.result.usage" class="small-muted">
-        API patēriņš: ievade {{ document.analysis.result.usage.input_tokens ?? '—' }}, izvade
-        {{ document.analysis.result.usage.output_tokens ?? '—' }}, kopā
-        {{ document.analysis.result.usage.total_tokens ?? '—' }} tokeni.
-      </p>
     </details>
   </section>
 </template>

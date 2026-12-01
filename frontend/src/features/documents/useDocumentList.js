@@ -12,8 +12,9 @@ export function useDocumentList() {
   const loading = ref(false)
   const error = ref('')
   watch(
-    drafts,
-    async (sessions, _, onCleanup) => {
+    [drafts, loadingDrafts],
+    async ([sessions, readingDrafts], _, onCleanup) => {
+      if (readingDrafts) return
       let active = true
       onCleanup(() => {
         active = false

@@ -1,5 +1,8 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { ref } from 'vue'
+import { notify, notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 import {
   listCollections,
   createCollection,
@@ -11,9 +14,9 @@ const open = ref(false),
   chosen = ref(''),
   name = ref(''),
   error = ref(''),
-  status = ref(''),
   saving = ref(false),
   addedId = ref(null)
+notifyFeedback({ error })
 async function show() {
   error.value = ''
   try {
@@ -34,10 +37,10 @@ async function add() {
     if (!id) id = (await createCollection(name.value)).id
     await addDocumentToCollection(id, props.controller.active.value.id, props.documentId)
     open.value = false
-    status.value = 'Dokuments pievienots komplektam.'
+    notify('success', 'Dokuments pievienots komplektam.')
     addedId.value = id
   } catch (reason) {
-    error.value = reason.message || 'Neizdevās saglabāt komplektu.'
+    error.value = errorMessage(reason, 'storage', 'Neizdevās saglabāt komplektu.')
   } finally {
     saving.value = false
   }
@@ -46,14 +49,12 @@ async function add() {
 <template>
   <div class="collection-add">
     <v-btn variant="tonal" block @click="show">Pievienot komplektam</v-btn>
-    <p v-if="status" role="status">{{ status }}</p>
     <RouterLink
       v-if="addedId"
       class="text-link"
       :to="{ name: 'collections', query: { collection: addedId } }"
       >Apskatīt komplektu</RouterLink
     >
-    <p v-if="error && !open" role="alert">{{ error }}</p>
     <v-dialog
       v-model="open"
       class="collection-assignment-dialog"

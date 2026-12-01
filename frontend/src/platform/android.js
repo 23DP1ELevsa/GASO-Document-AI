@@ -2,8 +2,10 @@ import { Capacitor } from '@capacitor/core'
 
 export async function setupAndroid(router) {
   if (Capacitor.getPlatform() !== 'android') return
-  const { App } = await import('@capacitor/app')
-  const { SplashScreen } = await import('@capacitor/splash-screen')
+  const [{ App }, { SplashScreen }] = await Promise.all([
+    import('@capacitor/app'),
+    import('@capacitor/splash-screen'),
+  ])
   await App.addListener('backButton', () => {
     if (document.querySelector('.v-overlay--active:is(.v-menu, .collection-assignment-dialog)')) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))

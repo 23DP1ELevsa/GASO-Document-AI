@@ -64,7 +64,7 @@ final class AccountController extends Controller
             if ($error->getCode() !== 11000) {
                 throw $error;
             }
-            throw ValidationException::withMessages(['email' => 'Šī darba e-pasta adrese jau ir reģistrēta.']);
+            $this->rejectField('email_taken', 'email', 'Šī darba e-pasta adrese jau ir reģistrēta.');
         }
         $this->sessions->start($request, $user);
 
@@ -81,7 +81,7 @@ final class AccountController extends Controller
         $user = User::where('email', $values['email'])->first();
         if (! Hash::driver('argon2id')->check($values['password'], $user?->password ?? self::DUMMY_HASH)
             || ! $user?->isActive) {
-            throw ValidationException::withMessages(['email' => self::LOGIN_ERROR]);
+            $this->rejectField('credentials_invalid', 'email', self::LOGIN_ERROR);
         }
         $user->forceFill(['lastLoginAt' => now()])->save();
         $this->sessions->start($request, $user);
@@ -117,7 +117,7 @@ final class AccountController extends Controller
         ], $this->messages());
         $user = $request->user();
         if (! Hash::driver('argon2id')->check($values['current_password'], $user->password)) {
-            throw ValidationException::withMessages(['current_password' => 'Pašreizējā parole nav pareiza.']);
+            $this->rejectField('current_password_invalid', 'current_password', 'Pašreizējā parole nav pareiza.');
         }
 
         return $this->rotate($request, ['password' => Hash::driver('argon2id')->make($values['password'])]);
@@ -126,6 +126,16 @@ final class AccountController extends Controller
     public function revoke(Request $request)
     {
         return $this->rotate($request);
+    }
+
+    private function rejectField(string $code, string $field, string $message): never
+    {
+        $error = ValidationException::withMessages([$field => $message]);
+        $error->response = response()->json([
+            'error' => ['code' => $code, 'fields' => [$field => $code]],
+            'errors' => [$field => [$message]],
+        ], 422)->header('Cache-Control', 'no-store');
+        throw $error;
     }
 
     private function rotate(Request $request, array $changes = [])

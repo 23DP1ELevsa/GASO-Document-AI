@@ -1,6 +1,9 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { ref, shallowRef, onMounted, onUnmounted } from 'vue'
 import PdfFileActions from './PdfFileActions.vue'
+import { notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { createExportSnapshot } from '../features/pdf/model.js'
 import { readImageRecord, loadDraft } from '../features/scanning/draftRepository.js'
@@ -28,6 +31,7 @@ const service = createPdfService({
     }),
 })
 const actions = ref(null)
+notifyFeedback({ error })
 const delivering = ref(false)
 function goBack() {
   if (!delivering.value && !actions.value?.dismissPreview()) emit('close')
@@ -35,7 +39,7 @@ function goBack() {
 defineExpose({ goBack })
 async function checkSource() {
   if (!props.frozen && (await loadDraft(props.session.id)).revision !== props.session.revision)
-    throw new Error('Dokuments ir mainīts. Atveriet to atkārtoti.')
+    throw Object.assign(new Error(), { code: 'sourceChanged' })
 }
 async function generate() {
   if (busy.value) return
@@ -60,11 +64,7 @@ async function generate() {
     filename.value = snapshot.metadata.filename
     blob.value = result.blob
   } catch (reason) {
-    if (!disposed)
-      error.value =
-        reason.message === 'cancelled'
-          ? 'PDF izveide atcelta.'
-          : 'Neizdevās izveidot PDF. ' + (reason.message || '')
+    if (!disposed) error.value = errorMessage(reason, 'pdf')
   } finally {
     busy.value = false
   }
@@ -111,6 +111,7 @@ onUnmounted(() => {
       <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
       <PdfFileActions
         v-if="blob"
+        modal
         ref="actions"
         :blob="blob"
         :filename="filename"

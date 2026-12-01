@@ -181,7 +181,7 @@ test('registration validates locally, displays a Laravel field error and signs i
   await submit.click()
   await expect(email(page)).toBeFocused()
   await expect(email(page)).toHaveAttribute('aria-invalid', 'true')
-  await expect(email(page)).toHaveAccessibleDescription(/jau ir reģistrēta/)
+  await expect(email(page)).toHaveAccessibleDescription(/jau pastāv/)
   await expect(password(page)).toHaveValue(unicode)
   await email(page).fill('anna.testina-test@gaso.lv')
   await expect(email(page)).not.toHaveAttribute('aria-invalid', 'true')
@@ -245,10 +245,62 @@ test('login handles visibility, failed requests, loading and double submission',
   await expect(page.getByRole('alert').filter({ hasText: 'Pārāk daudz mēģinājumu.' })).toBeVisible()
   expect(attempts).toBe(1)
   await submit.click()
-  await expect(email(page)).toHaveAccessibleDescription(/Darba e-pasts vai parole nav pareiza/)
+  await expect(email(page)).toHaveAccessibleDescription('Nepareiza e-pasta adrese vai parole.')
   await password(page).fill('derīga-parole')
   await submit.click()
   await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
+})
+
+test('stale CSRF is renewed once and login reuses the authenticated response without reloading', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const requests = []
+  await context.addCookies([{ name: 'XSRF-TOKEN', value: 'stale-test-token', url: baseURL }])
+  await context.route('**/api/auth/me', (route) => {
+    requests.push('me')
+    return route.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } })
+  })
+  await context.route('**/api/auth/csrf-cookie', (route) => {
+    requests.push('csrf')
+    return route.fulfill({
+      status: 204,
+      headers: { 'Set-Cookie': 'XSRF-TOKEN=new-test-token; Path=/' },
+    })
+  })
+  let attempts = 0
+  await context.route('**/api/auth/login', (route) => {
+    requests.push('login')
+    if (++attempts === 1)
+      return route.fulfill({ status: 419, json: { error: { code: 'csrf_expired' } } })
+    if (attempts === 2) {
+      expect(route.request().headers()['x-xsrf-token']).toBe('new-test-token')
+      return route.fulfill({
+        status: 422,
+        json: { error: { code: 'credentials_invalid' }, message: 'RAW' },
+      })
+    }
+    return route.fulfill({ json: employee })
+  })
+  await page.goto('/#/login')
+  await email(page).fill(employee.email)
+  await password(page).fill('test-password-only')
+  await page.evaluate(() => {
+    window.authNavigationMarker = true
+  })
+  const submit = page.getByRole('button', { name: 'Pieslēgties', exact: true })
+  await submit.click()
+  await expect(email(page)).toHaveAccessibleDescription('Nepareiza e-pasta adrese vai parole.')
+  await expect(page.locator('.app-notification.error')).toContainText(
+    'Nepareiza e-pasta adrese vai parole.',
+  )
+  await expect(page.getByText('RAW', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Aizvērt paziņojumu' }).click()
+  await submit.click()
+  await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
+  expect(await page.evaluate(() => window.authNavigationMarker)).toBe(true)
+  expect(requests).toEqual(['me', 'login', 'csrf', 'login', 'login'])
 })
 
 test('short mobile viewport follows focus, respects safe areas and preserves the theme', async ({

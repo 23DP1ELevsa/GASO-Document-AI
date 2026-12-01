@@ -60,6 +60,8 @@ Lai palaistu Laravel manuāli no `backend/` mapes Ubuntu terminālī:
 PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload
 ```
 
+Ja Laravel uz `/mnt/c` lēni atbild arī uz `GET /up`, palaid backend darba kopiju no Ubuntu failu sistēmas, piemēram, `~/GASO-Document-AI/backend`, un izpildi `composer install` tur. Saglabā portu `8000`, lai Windows Vite un Android savienojums turpinātu darboties ar tām pašām adresēm. Ātrai pārbaudei Ubuntu terminālī izpildi `curl -sS -o /dev/null -w '%{time_total}\n' http://127.0.0.1:8000/up`.
+
 Vue atkarības sagatavo Windows PowerShell terminālī, sākot no projekta saknes:
 
 ```powershell

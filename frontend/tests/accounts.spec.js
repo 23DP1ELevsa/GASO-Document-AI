@@ -1,3 +1,4 @@
+import { cloudMode, showCopies } from '../test-support/storageUi.js'
 import { expect, test } from '@playwright/test'
 import { image } from '../test-support/uxFixtures.js'
 import { employee } from '../test-support/authFixture.js'
@@ -85,12 +86,14 @@ test('account changes isolate drafts, queue and preferences and abort active syn
   })
   await page.goto('/#/settings')
   const backupStarted = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Lejupielādēt lokālo rezerves kopiju' }).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Lejupielādēt rezerves kopiju' }).click()
   const backup = await (await backupStarted).path()
   page.on('dialog', (dialog) => dialog.accept())
-  await page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }).check()
+  await cloudMode(page).click()
   const started = page.waitForRequest('**/api/storage/v1/assets/check')
-  await page.getByRole('button', { name: 'Migrēt lokālos dokumentus' }).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
   expect((await started).headers()['x-gaso-account']).toBe(employee.id)
   const aborted = page.waitForEvent('requestfailed', {
     predicate: (request) => request.url().endsWith('/assets/check'),
@@ -104,21 +107,18 @@ test('account changes isolate drafts, queue and preferences and abort active syn
   await page.goto('/#/documents')
   await expect(page.getByTestId('draft-card')).toHaveCount(0)
   await page.goto('/#/settings')
-  await expect(
-    page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }),
-  ).not.toBeChecked()
-  await expect(page.getByText(/Rindā \d+ ieraksti/)).toHaveCount(0)
+  await expect(cloudMode(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.storage-status')).toContainText('Dokumenti tiek glabāti šajā ierīcē.')
+  await showCopies(page)
   await page.locator('input[accept=".gaso-backup"]').setInputFiles(backup)
-  await expect(page.getByText(/Rezerves kopija pieder citam kontam/)).toBeVisible()
+  await expect(page.getByText(/Rezerves kopija nepieder šim kontam/)).toBeVisible()
 
   await logout(page)
   await login(page, employee)
   await page.goto('/#/documents')
   await expect(page.getByTestId('draft-card')).toHaveCount(1)
   await page.goto('/#/settings')
-  await expect(
-    page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }),
-  ).toBeChecked()
+  await expect(cloudMode(page)).toHaveAttribute('aria-pressed', 'true')
   const names = await page.evaluate(async () =>
     (await indexedDB.databases()).map(({ name }) => name),
   )

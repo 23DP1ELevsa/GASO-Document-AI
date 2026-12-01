@@ -64,7 +64,8 @@ class AccountTest extends IsolatedMongoTestCase
         $this->getJson('/api/storage/v1/status', self::ORIGIN + ['X-GASO-Storage' => '1', 'X-GASO-Account' => $id])->assertOk();
         $this->getJson('/api/storage/v1/status', self::ORIGIN + ['X-GASO-Storage' => '1', 'X-GASO-Account' => str_repeat('b', 24)])
             ->assertUnauthorized();
-        $this->postJson('/api/auth/register', $this->person())->assertJsonValidationErrors('email');
+        $this->postJson('/api/auth/register', $this->person())->assertJsonValidationErrors('email')
+            ->assertJsonPath('error.code', 'email_taken');
         $this->assertSame(1, User::where('email', $user->email)->count());
     }
 
@@ -77,7 +78,7 @@ class AccountTest extends IsolatedMongoTestCase
         $firstDevice = ['X-GASO-Account' => $id];
         Auth::forgetGuards();
         $login = fn ($password) => $this->postJson($uri.'login', ['email' => 'ANNA.TESTINA@gaso.lv', 'password' => $password]);
-        $login('incorrect')->assertJsonValidationErrors('email');
+        $login('incorrect')->assertJsonValidationErrors('email')->assertJsonPath('error.code', 'credentials_invalid');
         $second = $login(self::PASSWORD)->assertOk();
         $secondCookie = $this->cookie($second);
         $this->assertNotSame($firstCookie, $secondCookie);
@@ -88,7 +89,8 @@ class AccountTest extends IsolatedMongoTestCase
             'password' => 'new-synthetic-password',
             'password_confirmation' => 'new-synthetic-password',
         ];
-        $this->putJson($uri.'password', $new, $firstDevice)->assertJsonValidationErrors('current_password');
+        $this->putJson($uri.'password', $new, $firstDevice)->assertJsonValidationErrors('current_password')
+            ->assertJsonPath('error.code', 'current_password_invalid');
         $this->useSession($firstCookie);
         $changed = $this->putJson($uri.'password', array_replace($new, ['current_password' => self::PASSWORD]), $firstDevice)
             ->assertNoContent();

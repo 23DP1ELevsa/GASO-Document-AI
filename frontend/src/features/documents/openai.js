@@ -3,39 +3,13 @@ import { documentPages, sourceVersion, updateDocument } from './model.js'
 import { prepareAiImage, AI_IMAGE_LIMITS, abortAnalysis } from './aiImages.js'
 import { newId } from '../scanning/id.js'
 import { accountHeaders, accountRequestSignal, checkAccountResponse } from '../auth/scope.js'
+import { errorMessage, responseErrorCode } from '../apiErrors.js'
 
-export const AI_ERRORS = {
-  cancelled: 'AI analīze atcelta. Dokumenta dati ir saglabāti.',
-  consent_required: 'Pirms AI analīzes apstipriniet fotoattēlu nosūtīšanu OpenAI.',
-  offline: 'Nav interneta savienojuma. Varat aizpildīt datus manuāli vai eksportēt skenējumu.',
-  not_configured: 'Serverī nav konfigurēta OpenAI API atslēga.',
-  ai_disabled: 'AI analīze serverī nav ieslēgta.',
-  access_denied: 'AI analīze pieejama tikai uzticamā lokālajā vidē.',
-  insufficient_quota: 'OpenAI API kredīti vai piešķirtā kvota ir izsmelti.',
-  upstream_authentication: 'OpenAI noraidīja servera autentifikāciju.',
-  upstream_rate_limit: 'OpenAI pieprasījumu limits ir sasniegts. Mēģiniet vēlāk.',
-  rate_limit: 'Pārāk daudz pieprasījumu. Mēģiniet vēlāk.',
-  test_limit: 'Servera testēšanas pieprasījumu limits ir sasniegts.',
-  duplicate_request: 'Šis dokuments nesen jau nosūtīts. Pirms atkārtošanas uzgaidiet.',
-  busy: 'Analīze jau notiek. Uzgaidiet.',
-  timeout: 'AI analīzes gaidīšanas laiks beidzās.',
-  upstream_tls:
-    'Neizdevās izveidot drošu savienojumu ar OpenAI. Sīkāka informācija ir servera žurnālā.',
-  upstream_connection:
-    'Savienojums ar OpenAI neizdevās vai tika pārtraukts. Sīkāka informācija ir servera žurnālā.',
-  invalid_input: 'Dokumentam nav derīgu fotoattēlu.',
-  input_too_large: 'Dokuments pārsniedz AI analīzes apjoma ierobežojumu.',
-  source_changed: 'Dokuments analīzes laikā mainījās. Rezultāts nav piemērots.',
-  refused_response: 'OpenAI atteica dokumenta analīzi.',
-  incomplete_response: 'OpenAI atbilde nav pabeigta. Rezultāts nav saglabāts.',
-  invalid_response: 'AI atbilde nav derīga. Rezultāts nav saglabāts.',
-  unavailable: 'AI analīze nav pieejama. Varat aizpildīt datus manuāli vai eksportēt skenējumu.',
-}
 export class AiError extends Error {
   constructor(code) {
-    super(AI_ERRORS[code] || AI_ERRORS.unavailable)
+    super(errorMessage(code, 'recognition'))
     this.name = 'AiError'
-    this.code = Object.hasOwn(AI_ERRORS, code) ? code : 'unavailable'
+    this.code = code || 'unavailable'
   }
 }
 export async function analysisPayload(
@@ -146,18 +120,21 @@ export async function requestAiAnalysis(
       cache: 'no-store',
       credentials: 'same-origin',
     })
-    checkAccountResponse(response)
     let data
     try {
       data = await response.json()
     } catch {
-      throw new AiError('invalid_response')
+      data = null
     }
-    if (!response.ok) throw new AiError(data?.error?.code || 'unavailable')
     abortAnalysis(controller.signal)
     abortAnalysis(lifetime)
+    if (!response.ok) {
+      const code = responseErrorCode(data, response.status)
+      checkAccountResponse({ code, status: response.status })
+      throw new AiError(code)
+    }
     onProgress({ phase: 'processing' })
-    return validateAiResult(data.result)
+    return validateAiResult(data?.result)
   } catch (error) {
     if (error instanceof AiError) throw error
     throw new AiError(

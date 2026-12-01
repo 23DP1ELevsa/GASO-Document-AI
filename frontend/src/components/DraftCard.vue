@@ -4,7 +4,7 @@ import BlobImage from './BlobImage.vue'
 import { computed } from 'vue'
 import { t, dateTime } from '../locales'
 import { draftHasDocuments, draftIsDownloaded } from '../features/documents/workflow.js'
-import { storageLabel } from '../features/storage/sync.js'
+import { storageLabel } from '../features/storage/storageStatus.js'
 const props = defineProps({ draft: Object, busy: Boolean, resumableOnly: Boolean })
 defineEmits(['open', 'remove'])
 const status = computed(() => {

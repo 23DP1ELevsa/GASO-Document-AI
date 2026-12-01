@@ -1,9 +1,12 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useScanSession } from '../features/scanning/useScanSession.js'
 import { t } from '../locales'
-import { storageLabel } from '../features/storage/sync.js'
+import { storageLabel } from '../features/storage/storageStatus.js'
+import { notify, notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 import {
   listCollections,
   createCollection,
@@ -43,6 +46,7 @@ const pdfActions = ref(null)
 const delivering = ref(false)
 const pdfRevision = ref(null)
 const heading = ref(null)
+notifyFeedback({ error })
 const opening = ref(false)
 let loadGeneration = 0
 const collectionId = computed(() =>
@@ -84,7 +88,7 @@ async function run(task) {
   try {
     await task()
   } catch (reason) {
-    error.value = reason.message || 'Darbība neizdevās.'
+    error.value = errorMessage(reason, 'storage', 'Darbību ar komplektu neizdevās pabeigt.')
   } finally {
     busy.value = false
   }
@@ -116,7 +120,7 @@ watch(
       try {
         await open(id)
       } catch (reason) {
-        if (!cancelled) error.value = reason.message || 'Komplektu neizdevās atvērt.'
+        if (!cancelled) error.value = errorMessage(reason, 'storage', 'Komplektu neizdevās atvērt.')
       } finally {
         if (!cancelled) opening.value = false
       }
@@ -130,6 +134,7 @@ watch(
 async function create() {
   await run(async () => {
     const item = await createCollection(name.value)
+    notify('success', 'Komplekts izveidots.')
     creating.value = false
     name.value = ''
     await refresh()
@@ -143,6 +148,7 @@ async function rename() {
       ...item,
       name: editingName.value,
     }))
+    notify('success', 'Nosaukums saglabāts.')
     if (collectionId.value === id) await open(id)
     await refresh()
   })
@@ -164,6 +170,7 @@ async function remove(id) {
   await run(async () => {
     const collection = current.value
     await removeCollectionDocument(collection, id)
+    notify('success', 'Dokuments izņemts no komplekta.')
     if (collectionId.value === collection.id) await open(collection.id)
     await refresh()
   })
@@ -173,6 +180,7 @@ async function discard() {
   await run(async () => {
     const { id, revision } = current.value
     await deleteCollection(id, revision)
+    notify('success', 'Komplekts dzēsts.')
     await refresh()
     if (collectionId.value === id) await goBack()
   })
@@ -198,7 +206,7 @@ async function exportPdf(documentId) {
       pdfBlob.value = result.blob
       filename.value = snapshot.metadata.filename
     } catch (reason) {
-      if (generation === loadGeneration) throw reason
+      if (generation === loadGeneration) error.value = errorMessage(reason, 'pdf')
     } finally {
       progress.value = ''
     }
@@ -235,7 +243,6 @@ onUnmounted(() => {
           : 'Apvienojiet saistītus dokumentus un papildiniet komplektu arī vēlāk.'
       "
     />
-    <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
     <p v-if="opening" class="small-muted" role="status">Atver komplektu…</p>
     <template v-if="collectionId === null">
       <v-btn color="primary" block :disabled="busy" @click="creating = true"

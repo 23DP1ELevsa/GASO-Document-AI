@@ -39,7 +39,7 @@ export default {
     allDocuments: 'Visi dokumenti',
     localTitle: 'Jūsu ierīcē. Jūsu pārziņā.',
     localDescription:
-      'Attēli un iesāktie darbi glabājas šajā pārlūkprogrammā. MongoDB glabāšanu varat ieslēgt iestatījumos. Ar jūsu piekrišanu fotoattēli AI analīzei tiek nosūtīti OpenAI. Dzēšot pārlūka datus, tiek izdzēstas lokālās kopijas.',
+      'Attēli un iesāktie darbi glabājas šajā ierīcē. Iestatījumos varat ieslēgt dokumentu sinhronizāciju. Ar jūsu piekrišanu fotoattēli analīzei tiek nosūtīti OpenAI. Notīrot lietotnes datus, ierīcē saglabātās kopijas tiek izdzēstas.',
     localShort: 'Saskarne darbojas neatkarīgi no servera.',
     next: 'Nākamajos posmos',
     learnMore: 'Par lokālo režīmu',
@@ -122,8 +122,7 @@ export default {
       pageLimit:
         'Sesijā var būt ne vairāk kā 20 lapas. Saglabājiet šo sesiju un izveidojiet jaunu.',
       sessionSize: 'Sesijas attēlu kopējais izmērs nedrīkst pārsniegt 200 MiB.',
-      storage:
-        'Lokālā krātuve nav pieejama vai darbība neizdevās. Izmaiņas nav saglabātas. Pārbaudiet pārlūka datu glabāšanas iestatījumus un mēģiniet vēlreiz.',
+      storage: 'Lokālā krātuve nav pieejama. Izmaiņas nav saglabātas. Mēģiniet saglabāt vēlreiz.',
       storageBlocked:
         'Lokālās krātuves atvēršana ir bloķēta. Aizveriet citas šīs lietotnes cilnes un mēģiniet vēlreiz.',
       quota:

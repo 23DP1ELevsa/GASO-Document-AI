@@ -1,4 +1,5 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import {
   computed,
   ref,
@@ -36,7 +37,9 @@ import {
 import { useScanSession } from '../features/scanning/useScanSession'
 import { errorCode } from '../features/scanning/errors'
 import { t } from '../locales'
-import { storageLabel } from '../features/storage/sync.js'
+import { storageLabel } from '../features/storage/storageStatus.js'
+import { dismissNotification, notify, notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 
 const route = useRoute(),
   router = useRouter()
@@ -201,7 +204,7 @@ function createGroups(starts) {
 async function recognizeCurrent() {
   if (locked.value || !currentDocument.value) return
   if (!aiConsent.value) {
-    error.value = new AiError('consent_required').message
+    notify('warning', errorMessage('consent_required', 'recognition'))
     return
   }
   recognizing.value = true
@@ -231,7 +234,11 @@ async function recognizeCurrent() {
     }
   } catch (reason) {
     if (reason instanceof AiError) {
-      error.value = reason.message
+      if (reason.code === 'cancelled') {
+        notify('info', errorMessage(reason, 'recognition'))
+        return
+      }
+      error.value = errorMessage(reason, 'recognition')
       aiFailed.value = true
       return
     }
@@ -327,6 +334,17 @@ const galleryEntry = route.query.source === 'gallery'
 const selectedPage = shallowRef(null),
   error = ref(''),
   success = ref('')
+notifyFeedback({ success })
+let saveNotice
+watch([error, saveFailed], ([message, failed]) => {
+  if (!message) {
+    if (saveNotice != null) dismissNotification(saveNotice)
+    saveNotice = undefined
+    return
+  }
+  const id = notify('error', message, { sticky: failed })
+  if (failed) saveNotice = id
+})
 let replacementId = null
 const previewTrigger = shallowRef(null)
 const editingPage = shallowRef(null),
@@ -420,7 +438,7 @@ async function importPages(files, replaced = null, keepCapturing = false) {
   const result = await session.addFiles(files, replaced)
   if (result.errors.length)
     error.value = [...new Set(result.errors)].map((code) => t(`scan.errors.${code}`)).join(' ')
-  if (result.added)
+  else if (result.added)
     success.value = t(replaced ? 'scan.replaced' : 'scan.added', { count: result.added })
   if (result.added) {
     if (replaced && editingPage.value?.id === replaced) await closeEditor()
@@ -598,11 +616,9 @@ onUnmounted(() => {
       <p v-if="active?.revision && !dirty" class="small-muted">
         {{ storageLabel('sessions', active.id) }}
       </p>
-      <div v-if="error" class="scan-error" role="alert">{{ error }}</div>
       <div v-if="ocr.saveError.value && !error" class="scan-error" role="alert">
         {{ t('scan.errors.' + errorCode(ocr.saveError.value)) }}
       </div>
-      <div v-if="success" class="scan-success" role="status">{{ success }}</div>
       <div v-if="busy" class="scan-working" role="status">
         <v-progress-circular
           indeterminate

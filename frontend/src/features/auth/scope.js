@@ -34,7 +34,11 @@ export function accountKey(key) {
 
 export function csrfHeaders() {
   const value = globalThis.document?.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/)?.[1]
-  return value ? { 'X-XSRF-TOKEN': decodeURIComponent(value) } : {}
+  try {
+    return value ? { 'X-XSRF-TOKEN': decodeURIComponent(value) } : {}
+  } catch {
+    return {}
+  }
 }
 
 export function accountHeaders() {
@@ -43,5 +47,9 @@ export function accountHeaders() {
 }
 
 export function checkAccountResponse(response) {
-  if (account.value && [401, 419].includes(response.status)) lockAccount()
+  if (
+    account.value &&
+    (response.code ? response.code === 'unauthenticated' : response.status === 401)
+  )
+    lockAccount()
 }

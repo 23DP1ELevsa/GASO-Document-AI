@@ -5,7 +5,7 @@ import { usePdfDelivery } from '../composables/usePdfDelivery.js'
 import { isNativePdf } from '../features/pdf/fileDelivery.js'
 import AppIcon from './AppIcon.vue'
 
-const props = defineProps({ blob: Blob, filename: String, verify: Function })
+const props = defineProps({ blob: Blob, filename: String, verify: Function, modal: Boolean })
 const emit = defineEmits(['busy'])
 const PdfPreview = defineAsyncComponent({
   loader: () => import('./PdfPreview.vue'),
@@ -42,7 +42,7 @@ defineExpose({ dismissPreview })
     </v-btn>
     <PdfPreview v-if="preview" :blob="blob" />
     <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
-    <p v-if="feedback" role="status">{{ feedback }}</p>
+    <p v-if="modal && feedback" role="status">{{ feedback }}</p>
     <div class="pdf-delivery-secondary">
       <v-btn variant="outlined" :disabled="!!action" @click="deliver('open')"
         ><AppIcon name="eye" :size="18" />Atvērt PDF</v-btn

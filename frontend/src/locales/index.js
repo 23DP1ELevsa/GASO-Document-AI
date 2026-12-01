@@ -1,4 +1,4 @@
-import lv from './lv'
+import lv from './lv.js'
 
 // Add en/ru dictionaries here when translations are available.
 const messages = { lv }

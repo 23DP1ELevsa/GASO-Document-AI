@@ -1,10 +1,12 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import AppIcon from './AppIcon.vue'
+import { notify } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
 import { createBackup, restoreBackup } from '../features/storage/backup.js'
 import { setSyncEnabled } from '../features/storage/queue.js'
 import {
   cancelStorage,
-  checkStorage,
   conflictingEntries,
   migrateLocal,
   pauseSync,
@@ -20,261 +22,187 @@ import {
   syncProgress,
 } from '../features/storage/sync.js'
 
-const feedback = ref('')
-const failed = ref(false)
-const checking = ref(false)
+const modes = [
+  {
+    enabled: false,
+    icon: 'phone',
+    label: 'Tikai šajā ierīcē',
+    detail: 'Turpmākās izmaiņas glabājas tikai šajā ierīcē.',
+  },
+  {
+    enabled: true,
+    icon: 'cloud',
+    label: 'Sinhronizēt dokumentus',
+    detail: 'Jaunie dokumenti un labojumi ir pieejami arī citās ierīcēs ar šo kontu.',
+  },
+]
 const backupBusy = ref(false)
 const backupInput = ref(null)
-const running = computed(() => Boolean(storageAction.value) || backupBusy.value || checking.value)
+const expanded = ref(false)
+const running = computed(() => Boolean(storageAction.value) || backupBusy.value)
 const syncing = computed(() => ['sync', 'migration'].includes(storageAction.value))
-const stages = {
-  prepare: 'Sagatavo dokumentus un aprēķina attēlu kontrolsummas…',
-  check: 'Pārbauda, kuri attēli jau ir serverī…',
-  images: 'Augšupielādē attēlus…',
-  publish: 'Saglabā dokumentu revīzijas…',
-  done: 'Sinhronizācija pabeigta.',
-  partial: 'Sinhronizācija pabeigta daļēji. Pārbaudiet rindu un datu konfliktus.',
-  interrupted: 'Sinhronizācija pārtrūka. Ieraksti paliek rindā.',
-  paused: 'Sinhronizācija apturēta. Ieraksti paliek rindā.',
-}
-const stage = computed(() =>
-  syncPaused.value
-    ? stages.paused
-    : stages[syncProgress.value?.phase] || (syncing.value ? stages.prepare : ''),
+const pending = computed(() =>
+  syncEntries.value.some((entry) => ['pending', 'syncing', 'local'].includes(entry.status)),
 )
-const progressValue = computed(() => {
-  const progress = syncProgress.value
-  if (progress?.totalImages == null) return null
-  return (
-    (100 * (progress.roots + progress.uploaded + progress.reused)) /
-    (progress.totalRoots + progress.totalImages)
-  )
-})
-const remainingImages = computed(() => {
-  const progress = syncProgress.value
-  return progress?.totalImages == null
-    ? null
-    : progress.totalImages - progress.uploaded - progress.reused
-})
-const formatBytes = new Intl.NumberFormat('lv-LV')
-const details = {
-  backup_account_mismatch:
-    'Rezerves kopija pieder citam kontam vai tai vēl nav piešķirts īpašnieks.',
-  unauthenticated: 'Sesija ir beigusies. Pieslēdzieties vēlreiz.',
-  connected: 'Savienots ar MongoDB',
-  unchecked: 'Pārbauda savienojumu…',
-  storage_disabled: 'Servera glabāšana Laravel iestatījumos ir izslēgta.',
-  storage_not_configured: 'Pārbaudiet MongoDB iestatījumus Laravel .env failā.',
-  storage_driver_missing: 'PHP nepieciešams MongoDB paplašinājums.',
-  storage_unavailable: 'MongoDB savienojums nav pieejams.',
-  access_denied: 'Servera glabāšana pieejama localhost.',
-  sync_busy: 'Notiek sinhronizācija. Mēģiniet vēlreiz pēc tās pabeigšanas.',
-  revision_conflict: 'Servera versija ir mainījusies. Pārbaudiet konfliktu vēlreiz.',
-  local_revision_conflict: 'Lokālā versija ir mainījusies. Pārbaudiet konfliktu vēlreiz.',
-  input_too_large: 'Pārsniegts servera augšupielādes izmēra limits.',
-  invalid_input:
-    'Serveris noraidīja nosūtītos datus. Pārbaudiet faila izmēru un PHP augšupielādes iestatījumus.',
-  invalid_image: 'Serveris noraidīja attēla formātu vai izmērus.',
-  image_missing: 'Serverī trūkst dokumentam piesaistīta attēla.',
-  image_integrity_error: 'Attēla izmērs, formāts vai kontrolsumma nesakrīt.',
-  storage_integrity_error: 'Datu krātuves atbilde neatbilst gaidītajai revīzijai vai attēliem.',
-  local_data_missing: 'Lokālajam ierakstam trūkst datu vai attēlu.',
-  invalid_backup: 'Rezerves kopijas fails ir nederīgs.',
-  backup_requires_empty: 'Rezerves kopiju var atvērt tukšā pārlūka profilā.',
-}
-const firstError = computed(
-  () => syncEntries.value.find((entry) => entry.status === 'error')?.error,
-)
-const pending = computed(
+const failed = computed(
   () =>
-    syncEntries.value.filter((entry) => ['pending', 'syncing', 'error'].includes(entry.status))
-      .length,
+    syncEntries.value.some((entry) => entry.status === 'error') ||
+    ['partial', 'interrupted'].includes(syncProgress.value?.phase) ||
+    !['connected', 'unchecked'].includes(storageConnection.value),
 )
+const status = computed(() => {
+  if (storageAction.value === 'restore') return 'Atjauno dokumentus…'
+  if (!serverStorageEnabled.value) return 'Dokumenti tiek glabāti šajā ierīcē.'
+  if (syncPaused.value) return 'Sinhronizācija apturēta.'
+  if (syncing.value) return 'Notiek sinhronizācija…'
+  if (conflictingEntries.value.length) return 'Izvēlieties, kuru dokumenta versiju paturēt.'
+  if (failed.value) return 'Neizdevās sinhronizēt dokumentus.'
+  if (pending.value) return 'Ir nesinhronizēti dokumenti.'
+  if (syncProgress.value?.phase === 'done') return 'Sinhronizācija pabeigta.'
+  return 'Sinhronizācija ieslēgta.'
+})
 
-function showError(error) {
-  failed.value = true
-  feedback.value = details[error.code] || 'Darbību neizdevās pabeigt. Mēģiniet vēlreiz.'
-}
-async function connection() {
-  checking.value = true
+function choose(enabled) {
+  if (enabled === serverStorageEnabled.value) return
+  if (enabled && !window.confirm('Vai sinhronizēt jaunos dokumentus un turpmākos labojumus?'))
+    return
   try {
-    await checkStorage()
-  } finally {
-    checking.value = false
-  }
-}
-onMounted(connection)
-
-function switchMode(event) {
-  feedback.value = ''
-  try {
-    const enabled = !serverStorageEnabled.value
-    if (enabled && !window.confirm('Ieslēgt automātisku turpmāko izmaiņu augšupielādi MongoDB?'))
-      return
     setSyncEnabled(enabled)
-  } catch (error) {
-    showError(error)
-  } finally {
-    event.target.checked = serverStorageEnabled.value
+    notify('success', enabled ? 'Sinhronizācija ieslēgta.' : 'Dokumenti paliek šajā ierīcē.')
+  } catch {
+    notify('error', 'Neizdevās saglabāt glabāšanas iestatījumu.')
   }
 }
 
-async function run(work, success) {
-  failed.value = false
-  feedback.value = ''
+async function run(work, feedback, fallback) {
   try {
-    const value = await work()
-    if (success) feedback.value = success(value)
+    const result = await work()
+    if (feedback) await feedback(result)
   } catch (error) {
-    if (error.name === 'AbortError')
-      feedback.value = 'Darbība apturēta. Nepabeigtos ierakstus var sinhronizēt atkārtoti.'
-    else showError(error)
+    if (error?.name === 'AbortError') notify('info', 'Darbība apturēta.')
+    else notify('error', errorMessage(error, 'storage', fallback))
   }
+}
+
+function reportSync() {
+  const phase = syncProgress.value?.phase
+  if (phase === 'done') notify('success', 'Dokumentu sinhronizācija pabeigta.')
+  else if (failed.value) notify('error', errorMessage(storageConnection.value, 'storage'))
+  else if (conflictingEntries.value.length) notify('warning', status.value)
+  else if (!pending.value) notify('info', 'Pašlaik nav izmaiņu, ko nosūtīt.')
 }
 
 function migrate() {
-  if (
-    window.confirm(
-      'Augšupielādēt šajā ierīcē saglabātās sesijas, komplektus un fotoattēlus uz MongoDB?',
-    )
-  )
-    run(migrateLocal)
+  if (window.confirm('Vai sinhronizēt šajā ierīcē jau saglabātos dokumentus?'))
+    void run(migrateLocal, reportSync)
 }
 
 function resolve(entry, choice) {
   return run(() =>
-    resolveConflict(entry, choice, (remote) => {
-      const label = remote.updatedAt
-        ? ' (' + new Date(remote.updatedAt).toLocaleString('lv-LV') + ')'
-        : ''
-      let question = remote.deleted
-        ? 'Serverī ieraksts ir dzēsts.'
-        : 'Servera revīzija ' + remote.revision + label + '.'
-      question +=
+    resolveConflict(entry, choice, ({ deleted }) =>
+      window.confirm(
         choice === 'device'
-          ? ' Aizstāt servera stāvokli ar ierīces stāvokli?'
-          : ' Aizstāt ierīces stāvokli ar servera stāvokli? Vispirms varat izveidot lokālu rezerves kopiju.'
-      return window.confirm(question)
-    }),
+          ? 'Vai paturēt ierīcē saglabāto dokumenta versiju?'
+          : deleted
+            ? 'Dokuments otrā ierīcē ir dzēsts. Vai dzēst arī šo kopiju?'
+            : 'Vai aizstāt šo dokumentu ar sinhronizēto versiju?',
+      ),
+    ),
   )
 }
 
-function backup() {
+async function backup() {
   backupBusy.value = true
-  return run(async () => {
-    const url = URL.createObjectURL(await createBackup())
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'gaso-dokumenti-' + new Date().toISOString().slice(0, 10) + '.gaso-backup'
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 30_000)
-  }).finally(() => {
+  try {
+    await run(
+      async () => {
+        const url = URL.createObjectURL(await createBackup())
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = 'gaso-dokumenti-' + new Date().toISOString().slice(0, 10) + '.gaso-backup'
+        anchor.click()
+        setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      },
+      () => notify('info', 'Rezerves kopijas lejupielāde pieprasīta.'),
+      'Neizdevās izveidot rezerves kopiju.',
+    )
+  } finally {
     backupBusy.value = false
-  })
+  }
 }
 
-function importBackup(event) {
+async function importBackup(event) {
   const file = event.target.files[0]
   event.target.value = ''
   if (!file) return
   backupBusy.value = true
-  run(
-    () => restoreBackup(file),
-    () => 'Lokālā rezerves kopija atjaunota.',
-  ).finally(() => {
+  try {
+    await run(
+      () => restoreBackup(file),
+      () => notify('success', 'Rezerves kopija atjaunota.'),
+      'Neizdevās atjaunot rezerves kopiju.',
+    )
+  } finally {
     backupBusy.value = false
-  })
+  }
 }
 </script>
 
 <template>
   <h2 class="settings-label">Datu glabāšana</h2>
-  <v-card class="settings-card bordered-card">
-    <p role="status">{{ details[storageConnection] || details.storage_unavailable }}</p>
-    <v-btn variant="text" :disabled="running" @click="connection">Pārbaudīt savienojumu</v-btn>
-    <label class="analysis-consent">
-      <input type="checkbox" :checked="serverStorageEnabled" @change="switchMode" />
-      Sinhronizēt turpmākās izmaiņas ar MongoDB
-    </label>
-    <p v-if="pending" role="status">Rindā {{ pending }} ieraksti.</p>
-    <p v-if="firstError" role="alert">
-      {{ details[firstError] || 'Sinhronizācija pārtrūka. Mēģiniet vēlreiz.' }}
-    </p>
-    <div class="storage-actions">
-      <v-btn variant="tonal" :disabled="running" @click="backup"
-        >Lejupielādēt lokālo rezerves kopiju</v-btn
-      >
-      <v-btn variant="text" :disabled="running" @click="backupInput.click()"
-        >Atvērt lokālo rezerves kopiju</v-btn
-      >
-      <input ref="backupInput" hidden type="file" accept=".gaso-backup" @change="importBackup" />
-      <v-btn
-        variant="tonal"
-        :disabled="running || !serverStorageEnabled || syncPaused"
-        @click="migrate"
-        >Migrēt lokālos dokumentus</v-btn
-      >
-      <v-btn
-        v-if="syncPaused"
-        variant="text"
-        :disabled="running || !serverStorageEnabled"
-        @click="run(resumeSync)"
-        >Turpināt sinhronizāciju</v-btn
-      >
-      <v-btn
-        v-else
-        variant="text"
-        :disabled="running || !serverStorageEnabled"
-        @click="run(syncNow)"
-        >Sinhronizēt tagad</v-btn
-      >
-      <v-btn
-        variant="tonal"
+  <section class="storage-settings" aria-label="Datu glabāšana">
+    <div class="storage-modes" role="group" aria-label="Glabāšanas veids">
+      <button
+        v-for="mode in modes"
+        :key="mode.label"
+        class="storage-mode bordered-card"
+        type="button"
+        :aria-pressed="serverStorageEnabled === mode.enabled"
         :disabled="running"
-        @click="run(restoreFromServer, (count) => 'Atjaunoti ' + count + ' ieraksti.')"
-        >Atjaunot no MongoDB</v-btn
+        @click="choose(mode.enabled)"
       >
-      <v-btn v-if="syncing && !syncPaused" variant="text" @click="run(pauseSync)"
-        >Apturēt sinhronizāciju</v-btn
-      >
-      <v-btn v-if="storageAction === 'restore'" variant="text" @click="cancelStorage"
-        >Apturēt atjaunošanu</v-btn
-      >
+        <AppIcon :name="mode.icon" />
+        <span
+          ><strong>{{ mode.label }}</strong
+          ><small>{{ mode.detail }}</small></span
+        >
+        <AppIcon
+          :name="serverStorageEnabled === mode.enabled ? 'circleCheck' : 'circle'"
+          :size="19"
+        />
+      </button>
     </div>
-    <section v-if="stage && storageAction !== 'restore'" class="storage-progress">
-      <p role="status">{{ stage }}</p>
+    <div class="storage-summary bordered-card">
+      <p class="storage-status" role="status"><AppIcon name="sync" :size="19" />{{ status }}</p>
       <v-progress-linear
-        v-if="syncing || progressValue !== null"
-        :model-value="progressValue ?? 0"
-        :indeterminate="syncing && progressValue === null"
-        rounded
-        height="6"
-        color="primary"
-        aria-label="Sinhronizācijas progress"
-      />
-      <p v-if="syncProgress" aria-live="off">
-        Sinhronizēti dokumenti un komplektu kopijas: {{ syncProgress.documents }}.<br />
-        Augšupielādēti attēli: {{ syncProgress.uploaded }}.
-        <template v-if="remainingImages !== null">Atlikuši attēli: {{ remainingImages }}.</template
-        ><br />
-        Servera apstiprināts attēlu apjoms: {{ formatBytes.format(syncProgress.bytes) }} B.
-      </p>
-    </section>
-    <div v-if="storageAction === 'restore'" class="storage-progress">
-      <p role="status">Atjauno dokumentus un pārbauda attēlus…</p>
-      <v-progress-linear
+        v-if="syncing || storageAction === 'restore'"
         indeterminate
-        rounded
-        height="6"
         color="primary"
-        aria-label="Atjaunošanas progress"
+        :aria-label="
+          storageAction === 'restore' ? 'Atjaunošanas progress' : 'Sinhronizācijas progress'
+        "
       />
+      <v-btn
+        v-if="serverStorageEnabled && !syncing"
+        variant="tonal"
+        block
+        :disabled="running"
+        @click="run(syncPaused ? resumeSync : syncNow, reportSync)"
+      >
+        {{ syncPaused ? 'Turpināt sinhronizāciju' : 'Sinhronizēt tagad' }}
+      </v-btn>
+      <v-btn
+        v-if="syncing || storageAction === 'restore'"
+        variant="text"
+        @click="storageAction === 'restore' ? cancelStorage() : run(pauseSync)"
+      >
+        {{ storageAction === 'restore' ? 'Apturēt atjaunošanu' : 'Apturēt sinhronizāciju' }}
+      </v-btn>
     </div>
-    <p v-if="feedback" :role="failed ? 'alert' : 'status'">{{ feedback }}</p>
-    <section v-if="conflictingEntries.length">
-      <h3>Datu konflikti</h3>
-      <article v-for="entry in conflictingEntries" :key="entry.id" class="storage-conflict">
-        <p>{{ entry.kind === 'sessions' ? 'Sesija' : 'Komplekts' }} {{ entry.rootId }}</p>
+    <section v-if="conflictingEntries.length" class="storage-summary bordered-card">
+      <h3>Atšķirīgas dokumentu versijas</h3>
+      <article v-for="(entry, index) in conflictingEntries" :key="entry.id">
+        <p>{{ entry.kind === 'sessions' ? 'Dokuments' : 'Komplekts' }} {{ index + 1 }}</p>
         <v-btn
           variant="text"
           :disabled="running || !serverStorageEnabled"
@@ -282,25 +210,93 @@ function importBackup(event) {
           >Paturēt ierīces versiju</v-btn
         >
         <v-btn variant="text" :disabled="running" @click="resolve(entry, 'server')"
-          >Ielādēt servera versiju</v-btn
+          >Ielādēt sinhronizēto versiju</v-btn
         >
       </article>
     </section>
-  </v-card>
+    <details class="storage-summary bordered-card" @toggle="expanded = $event.target.open">
+      <summary>Dokumentu kopijas un atjaunošana</summary>
+      <div v-if="expanded" class="storage-actions">
+        <v-btn
+          v-if="serverStorageEnabled"
+          variant="text"
+          block
+          :disabled="running || syncPaused"
+          @click="migrate"
+          >Sinhronizēt esošos dokumentus</v-btn
+        >
+        <v-btn
+          variant="text"
+          block
+          :disabled="running"
+          @click="
+            run(restoreFromServer, (count) =>
+              notify(
+                count ? 'success' : 'info',
+                count ? 'Dokumenti atjaunoti.' : 'Nav jaunu dokumentu atjaunošanai.',
+              ),
+            )
+          "
+        >
+          Atjaunot sinhronizētos dokumentus
+        </v-btn>
+        <v-btn variant="text" block :disabled="running" @click="backup"
+          >Lejupielādēt rezerves kopiju</v-btn
+        >
+        <v-btn variant="text" block :disabled="running" @click="backupInput.click()"
+          >Atvērt rezerves kopiju</v-btn
+        >
+        <input ref="backupInput" hidden type="file" accept=".gaso-backup" @change="importBackup" />
+      </div>
+    </details>
+  </section>
 </template>
 
 <style scoped>
+.storage-settings,
+.storage-modes,
+.storage-summary,
 .storage-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-.storage-conflict {
-  padding-block: var(--space-8);
-  overflow-wrap: anywhere;
-}
-.storage-progress {
   display: grid;
-  gap: var(--space-8);
+  gap: 8px;
+  min-width: 0;
+}
+.storage-mode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  min-height: 64px;
+}
+.storage-mode[aria-pressed='true'] {
+  background: var(--blue-soft);
+  border-color: rgb(var(--v-theme-primary));
+}
+.storage-mode small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.storage-mode svg,
+.storage-status svg {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.storage-summary {
+  padding: 12px;
+}
+.storage-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.storage-summary summary {
+  align-content: center;
+  min-height: 48px;
+  cursor: pointer;
+  font-weight: 700;
 }
 </style>

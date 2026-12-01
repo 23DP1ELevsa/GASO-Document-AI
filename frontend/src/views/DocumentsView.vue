@@ -11,11 +11,13 @@ import { documentTitle } from '../features/documents/presentation.js'
 import { useScanSession } from '../features/scanning/useScanSession.js'
 import { errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
+import { notifyFeedback } from '../composables/useNotifications.js'
 const router = useRouter(),
   scanner = useScanSession()
 const { loadingDrafts, error, draftError, refresh, items, partial, loading } = useDocumentList()
 const actionError = ref('')
 const success = ref('')
+notifyFeedback({ success, error: actionError })
 const query = ref('')
 const filter = ref('all')
 const filters = [
@@ -105,11 +107,10 @@ async function remove(id) {
         ><AppIcon name="folder" :size="19" />Komplekti</v-btn
       >
     </div>
-    <div v-if="error || draftError || actionError" class="scan-error" role="alert">
-      {{ actionError || t('scan.errors.' + (draftError || error))
+    <div v-if="error || draftError" class="scan-error" role="alert">
+      {{ t('scan.errors.' + (draftError || error))
       }}<v-btn variant="text" @click="refresh">Mēģināt vēlreiz</v-btn>
     </div>
-    <p v-if="success" role="status">{{ success }}</p>
     <label class="document-search">
       <AppIcon name="search" :size="20" />
       <input

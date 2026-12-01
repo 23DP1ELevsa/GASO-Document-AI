@@ -1,4 +1,5 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { ref, shallowRef, computed, onMounted, onScopeDispose } from 'vue'
 import AppIcon from './AppIcon.vue'
 import CornerPicker from './CornerPicker.vue'
@@ -13,6 +14,7 @@ import {
   validCorners,
 } from '../features/processing/geometry'
 import { t } from '../locales'
+import { notifyFeedback } from '../composables/useNotifications.js'
 
 const props = defineProps({
   page: { type: Object, required: true },
@@ -35,6 +37,7 @@ const busy = ref(false),
   previewKey = ref(''),
   savedKey = ref(''),
   limited = ref(false)
+notifyFeedback({ error })
 const valid = computed(() => validCorners(parameters.value.corners))
 const currentKey = computed(() => (valid.value ? processingKey(parameters.value) : ''))
 const stale = computed(() => previewKey.value !== currentKey.value)

@@ -1,7 +1,8 @@
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
 import LocalNotice from '../components/LocalNotice.vue'
-import OcrSettingsCard from '../components/OcrSettingsCard.vue'
+import { computed } from 'vue'
+import { notifyFeedback } from '../composables/useNotifications.js'
 import PageHeading from '../components/PageHeading.vue'
 import StorageSettings from '../components/StorageSettings.vue'
 import { useAppearance } from '../composables/useAppearance'
@@ -11,6 +12,9 @@ import { usePdfPreferences } from '../features/pdf/usePdfPreferences'
 const { mode: defaultMode, setMode, error: pdfSettingsError } = usePdfPreferences()
 const { isDark, setTheme } = useAppearance()
 const { installEvent, install } = usePwa()
+notifyFeedback({
+  error: computed(() => (pdfSettingsError.value ? 'Neizdevās saglabāt PDF iestatījumu.' : '')),
+})
 </script>
 
 <template>
@@ -52,9 +56,6 @@ const { installEvent, install } = usePwa()
             {{ choice[1] }}
           </button>
         </div>
-        <p v-if="pdfSettingsError" role="alert" class="scan-error">
-          Neizdevās saglabāt PDF iestatījumu.
-        </p>
       </v-card>
       <StorageSettings />
       <v-card class="settings-card bordered-card"><LocalNotice expanded /></v-card>

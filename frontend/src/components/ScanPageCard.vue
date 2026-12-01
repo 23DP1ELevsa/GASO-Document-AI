@@ -1,4 +1,5 @@
 <script setup>
+import { VMenu } from 'vuetify/components/VMenu'
 import AppIcon from './AppIcon.vue'
 import { ref } from 'vue'
 import BlobImage from './BlobImage.vue'

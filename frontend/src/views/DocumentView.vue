@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadDraft, listDrafts } from '../features/scanning/draftRepository.js'
 import { listCollections, loadCollection } from '../features/documents/collections.js'
@@ -9,12 +9,14 @@ import { useScanSession } from '../features/scanning/useScanSession.js'
 import DocumentInformation from '../components/DocumentInformation.vue'
 import ImagePreviewDialog from '../components/ImagePreviewDialog.vue'
 import BlobImage from '../components/BlobImage.vue'
-import SavedDocumentPdf from '../components/SavedDocumentPdf.vue'
 import AddToCollection from '../components/AddToCollection.vue'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { t } from '../locales'
-import { storageLabel } from '../features/storage/sync.js'
+import { storageLabel } from '../features/storage/storageStatus.js'
+import { notifyFeedback } from '../composables/useNotifications.js'
+import { errorMessage } from '../features/apiErrors.js'
+const SavedDocumentPdf = defineAsyncComponent(() => import('../components/SavedDocumentPdf.vue'))
 const route = useRoute(),
   router = useRouter(),
   scanner = useScanSession()
@@ -29,6 +31,7 @@ const saved = shallowRef(null),
   editable = ref(false),
   memberships = ref([]),
   collectionName = ref('')
+notifyFeedback({ error })
 let generation = 0
 const frozen = computed(() => Boolean(route.query.collection))
 const pages = computed(() =>
@@ -62,31 +65,30 @@ async function load() {
       document = session.documents.find((entry) => entry.id === route.params.id)
       if (!document) throw new Error('Dokuments nav atrasts.')
     }
-    const drafts = await listDrafts()
+    const [drafts, sets] = await Promise.all([
+      frozen.value ? listDrafts() : [session],
+      listCollections(),
+    ])
     const source = drafts.find((draft) => draft.id === document.sessionId)
     const canEdit = Boolean(
       source?.documents.some((entry) => entry.id === (document.originalDocumentId || document.id)),
     )
-    const sets = await listCollections(),
-      links = []
-    for (const set of sets) {
-      const full = await loadCollection(set.id)
-      if (
-        full.documents.some(
-          (entry) =>
-            entry.sessionId === document.sessionId &&
-            (entry.originalDocumentId || entry.id) === (document.originalDocumentId || document.id),
-        )
-      )
-        links.push(set)
-    }
+    const contents = await Promise.all(sets.map((set) => loadCollection(set.id)))
+    const links = sets.filter((_, index) =>
+      contents[index].documents.some(
+        (entry) =>
+          entry.sessionId === document.sessionId &&
+          (entry.originalDocumentId || entry.id) === (document.originalDocumentId || document.id),
+      ),
+    )
     if (current !== generation) return
     saved.value = session
     item.value = document
     editable.value = canEdit
     memberships.value = links
   } catch (reason) {
-    if (current === generation) error.value = reason.message || 'Dokumentu neizdevās atvērt.'
+    if (current === generation)
+      error.value = errorMessage(reason, 'storage', 'Dokumentu neizdevās atvērt.')
   } finally {
     if (current === generation) loading.value = false
   }
@@ -114,7 +116,7 @@ async function edit() {
     await scanner.save()
     await router.push({ name: 'scan', query: { draft: item.value.sessionId } })
   } catch (reason) {
-    error.value = reason.message || 'Neizdevās atvērt rediģēšanu.'
+    error.value = errorMessage(reason, 'storage', 'Neizdevās atvērt rediģēšanu.')
   }
 }
 function show(page, event) {
@@ -143,7 +145,6 @@ onUnmounted(() => {
   <div class="view document-detail" data-testid="document-detail">
     <PageHeading :title="!loading && !error && item ? documentTitle(item) : t('nav.document')" />
     <p v-if="loading" role="status">Atver dokumentu…</p>
-    <p v-if="error" class="scan-error" role="alert">{{ error }}</p>
     <template v-if="!loading && item">
       <div class="detail-meta">
         <span class="status-chip" :class="{ 'status-success': confirmed }">{{

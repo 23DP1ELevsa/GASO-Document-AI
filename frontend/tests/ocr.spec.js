@@ -142,7 +142,7 @@ test('AI cancellation terminates waiting, preserves photos and allows a fresh at
   await page.getByRole('checkbox', { name: /Piekrītu šī dokumenta/ }).check()
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
   await page.getByRole('button', { name: 'Atcelt analīzi', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('atcelta')
+  await expect(page.getByRole('status').filter({ hasText: 'atcelta' })).toBeVisible()
   expect(await originalHashes(page)).toEqual(before)
   await page.unroute('**/api/document-analysis')
   await mockAi(page)
@@ -233,7 +233,7 @@ test('cancelling a later document preserves an already confirmed document', asyn
   await page.getByRole('checkbox', { name: /Piekrītu šī dokumenta/ }).check()
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
   await page.getByRole('button', { name: 'Atcelt analīzi', exact: true }).click()
-  await expect(page.getByRole('alert')).toContainText('atcelta')
+  await expect(page.getByRole('status').filter({ hasText: 'atcelta' })).toBeVisible()
   expect(
     (await records(page, 'drafts')).find((item) => item.id === first.id).documents[0].confirmation,
   ).toEqual(first.documents[0].confirmation)

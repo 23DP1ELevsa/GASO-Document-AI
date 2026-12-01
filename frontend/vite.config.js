@@ -52,9 +52,21 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         // Interface precache; public OCR assets are cached only on demand.
         globPatterns: ['index.html', 'assets/*.{js,mjs,css,woff2,ttf}', 'icons/*.png', 'icon.svg'],
+        globIgnores: ['assets/PdfPreview-*', 'assets/pdf.worker.min-*'],
         navigateFallback: 'index.html',
         navigateFallbackAllowlist: [/^\/$/, /\/index\.html$/],
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              url.origin === self.location.origin &&
+              /\/assets\/(PdfPreview-|pdf\.worker\.min-)/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'gaso-pdf-preview',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 9, maxAgeSeconds: 30 * 24 * 60 * 60 },
+            },
+          },
           {
             urlPattern: ({ url }) =>
               url.origin === self.location.origin && url.pathname.includes('/ocr/v7-fast-4-1-0/'),

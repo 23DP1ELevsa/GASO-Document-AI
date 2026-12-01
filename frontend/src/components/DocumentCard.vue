@@ -1,8 +1,9 @@
 <script setup>
+import { VMenu } from 'vuetify/components/VMenu'
 import BlobImage from './BlobImage.vue'
 import AppIcon from './AppIcon.vue'
 import { documentTitle } from '../features/documents/presentation.js'
-import { storageLabel } from '../features/storage/sync.js'
+import { storageLabel } from '../features/storage/storageStatus.js'
 import { t } from '../locales'
 defineProps({ item: Object, disabled: Boolean, compact: Boolean })
 defineEmits(['open', 'remove'])

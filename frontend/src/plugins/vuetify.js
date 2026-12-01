@@ -1,19 +1,6 @@
 import 'vuetify/styles'
 import { createVuetify } from 'vuetify'
-import {
-  VApp,
-  VMain,
-  VBtn,
-  VCard,
-  VChip,
-  VSwitch,
-  VSnackbar,
-  VAlert,
-  VProgressCircular,
-  VProgressLinear,
-  VDialog,
-  VMenu,
-} from 'vuetify/components'
+import { VApp, VMain, VBtn, VCard, VProgressCircular, VProgressLinear } from 'vuetify/components'
 
 export const THEME_KEY = 'gaso-document-ai:theme'
 export function readTheme() {
@@ -30,14 +17,8 @@ export default createVuetify({
     VMain,
     VBtn,
     VCard,
-    VChip,
-    VSwitch,
-    VSnackbar,
-    VAlert,
     VProgressCircular,
     VProgressLinear,
-    VDialog,
-    VMenu,
   },
   defaults: {
     VBtn: { elevation: 0, style: 'text-transform: none; letter-spacing: 0;' },

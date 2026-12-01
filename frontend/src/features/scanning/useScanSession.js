@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import * as repository from './draftRepository'
 import { importImage, IMAGE_LIMITS } from './imageImport'
 import { ScanError, errorCode } from './errors'
@@ -10,12 +10,15 @@ import { analysisPayload, requestAiAnalysis, attachAiAnalysis } from '../documen
 import { navigationState, asSingleDocument, groupAtBoundaries } from '../documents/workflow.js'
 import { storageEvents } from '../storage/queue.js'
 import { accountEvents, accountKey } from '../auth/scope.js'
+import {
+  draftsChanged,
+  hasUnsavedChanges,
+  scanBusy as busy,
+  scanDirty as dirty,
+} from './scanActivity.js'
 
 const active = shallowRef(null)
-const dirty = ref(false)
-const busy = ref(false)
 const saving = ref(false)
-export const draftsChanged = ref(0)
 const POINTER_KEY = 'gaso-document-ai:active-draft'
 accountEvents.addEventListener('locked', () => {
   active.value = null
@@ -314,6 +317,6 @@ export function useScanSession() {
     analyzeDocument,
     setWorkflow,
     groupSession,
-    hasUnsavedChanges: computed(() => dirty.value || busy.value),
+    hasUnsavedChanges,
   }
 }

@@ -1,3 +1,4 @@
+import { cloudMode, deviceMode, showCopies } from '../test-support/storageUi.js'
 import { allowEmployee, expect, test } from '../test-support/authFixture.js'
 import { createHash } from 'node:crypto'
 import { emptyValues } from '../src/features/documents/catalog.js'
@@ -227,19 +228,16 @@ test('v2 migration retries a lost commit, preserves originals and restores PDF i
   const storage = await mockStorage(context, files, { dropFirstCommit: true })
   page.on('dialog', (dialog) => dialog.accept())
   await page.goto(settings)
-  await expect(page.getByText('Savienots ar MongoDB')).toBeVisible()
+  await expect(deviceMode(page)).toHaveAttribute('aria-pressed', 'true')
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Lejupielādēt lokālo rezerves kopiju' }).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Lejupielādēt rezerves kopiju' }).click()
   expect((await download).suggestedFilename()).toMatch(/\.gaso-backup$/)
   expect(storage.calls.commits).toBe(0)
-  await page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }).check()
-  await page.getByRole('button', { name: 'Migrēt lokālos dokumentus' }).click()
-  await expect(
-    page
-      .getByText('Sinhronizācija pārtrūka. Mēģiniet vēlreiz.')
-      .or(page.getByText('MongoDB savienojums nav pieejams.'))
-      .first(),
-  ).toBeVisible()
+  await cloudMode(page).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
+  await expect(page.locator('.storage-status')).toContainText('Neizdevās sinhronizēt dokumentus')
   await page.reload()
   await ensureSynced(page, 2)
   expect(storage.calls.uploads).toBe(2)
@@ -280,8 +278,9 @@ test('v2 migration retries a lost commit, preserves originals and restores PDF i
   try {
     const restored = await fresh.newPage()
     await restored.goto(settings)
-    await restored.getByRole('button', { name: 'Atjaunot no MongoDB' }).click()
-    await expect(restored.getByText('Atjaunoti 2 ieraksti.')).toBeVisible()
+    await showCopies(restored)
+    await restored.getByRole('button', { name: 'Atjaunot sinhronizētos dokumentus' }).click()
+    await expect(restored.getByText('Dokumenti atjaunoti.')).toBeVisible()
     expect(storage.calls.downloads).toBe(2)
     await restored.evaluate(
       () =>
@@ -342,10 +341,19 @@ test('storage outage leaves the local data intact and remote revisions require a
   page.on('dialog', (dialog) => dialog.accept())
   storage.calls.offline = true
   await page.goto(settings)
-  await page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }).check()
-  await page.getByRole('button', { name: 'Migrēt lokālos dokumentus' }).click()
-  await expect(page.getByText('Rindā 2 ieraksti.')).toBeVisible()
+  await cloudMode(page).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
+  await expect(page.locator('.storage-status')).toContainText('Neizdevās sinhronizēt dokumentus')
   expect((await records(page, 'images')).length).toBe(4)
+  const draftsBefore = await records(page, 'drafts')
+  const imagesBefore = (await records(page, 'images')).map(({ id }) => id)
+  await deviceMode(page).click()
+  await expect(deviceMode(page)).toHaveAttribute('aria-pressed', 'true')
+  await cloudMode(page).click()
+  await expect(cloudMode(page)).toHaveAttribute('aria-pressed', 'true')
+  expect(await records(page, 'drafts')).toEqual(draftsBefore)
+  expect((await records(page, 'images')).map(({ id }) => id)).toEqual(imagesBefore)
   storage.calls.offline = false
   await page.getByRole('button', { name: 'Sinhronizēt tagad' }).click()
   await ensureSynced(page, 2)
@@ -354,11 +362,12 @@ test('storage outage leaves the local data intact and remote revisions require a
   current.revision++
   current.mutationId = 'remote-collection-edit'
   current.payload.metadata.name = 'Serverī pārdēvēts komplekts'
-  await page.getByRole('button', { name: 'Atjaunot no MongoDB' }).click()
-  await expect(page.getByRole('heading', { name: 'Datu konflikti' })).toBeVisible()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Atjaunot sinhronizētos dokumentus' }).click()
+  await expect(page.getByRole('heading', { name: 'Atšķirīgas dokumentu versijas' })).toBeVisible()
   expect((await records(page, 'collections'))[0].name).toBe('Sintētisks arhīva komplekts')
-  await page.getByRole('button', { name: 'Ielādēt servera versiju' }).click()
-  await expect(page.getByRole('heading', { name: 'Datu konflikti' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Ielādēt sinhronizēto versiju' }).click()
+  await expect(page.getByRole('heading', { name: 'Atšķirīgas dokumentu versijas' })).toHaveCount(0)
   expect((await records(page, 'collections'))[0].name).toBe('Serverī pārdēvēts komplekts')
   expect(storage.calls.commits).toBe(2)
   expect(storage.calls.downloads).toBe(0)
@@ -379,14 +388,12 @@ test('pause persists through reload and resume only sends missing images', async
   })
   page.on('dialog', (dialog) => dialog.accept())
   await page.goto(settings)
-  await page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }).check()
-  await page.getByRole('button', { name: 'Migrēt lokālos dokumentus' }).click()
+  await cloudMode(page).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
   try {
-    await expect(page.getByText('Augšupielādēti attēli: 1.')).toBeVisible()
-    await expect(page.getByText('Atlikuši attēli: 1.')).toBeVisible()
-    await expect(
-      page.getByRole('progressbar', { name: 'Sinhronizācijas progress' }),
-    ).toHaveAttribute('aria-valuenow', '25')
+    await expect(page.getByRole('progressbar', { name: 'Sinhronizācijas progress' })).toBeVisible()
+    await expect.poll(() => storage.calls.uploads).toBeGreaterThan(0)
     await page.getByRole('button', { name: 'Apturēt sinhronizāciju' }).click()
     await expect(page.getByRole('button', { name: 'Turpināt sinhronizāciju' })).toBeEnabled()
     await page.reload()
@@ -400,11 +407,7 @@ test('pause persists through reload and resume only sends missing images', async
   await page.getByRole('button', { name: 'Turpināt sinhronizāciju' }).click()
   await ensureSynced(page, 2)
   expect(storage.calls.uploads).toBe(2)
-  await expect(page.getByRole('progressbar', { name: 'Sinhronizācijas progress' })).toHaveAttribute(
-    'aria-valuenow',
-    '100',
-  )
-  await expect(page.getByText('Sinhronizēti dokumenti un komplektu kopijas: 2.')).toBeVisible()
+  await expect(page.locator('.storage-status')).toContainText('Sinhronizācija pabeigta.')
 })
 
 test('an edit during a commit remains queued and uses the acknowledged revision', async ({
@@ -429,8 +432,9 @@ test('an edit during a commit remains queued and uses the acknowledged revision'
   })
   page.on('dialog', (dialog) => dialog.accept())
   await page.goto(settings)
-  await page.getByRole('checkbox', { name: 'Sinhronizēt turpmākās izmaiņas ar MongoDB' }).check()
-  await page.getByRole('button', { name: 'Migrēt lokālos dokumentus' }).click()
+  await cloudMode(page).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
   try {
     await started
     await page.goto('/#/document/storage-doc?draft=storage-session')

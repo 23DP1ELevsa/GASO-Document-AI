@@ -1,6 +1,6 @@
 import { ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { listDrafts, loadDraft } from './draftRepository'
-import { draftsChanged } from './useScanSession'
+import { draftsChanged } from './scanActivity.js'
 import { errorCode } from './errors'
 import { storageEvents } from '../storage/queue.js'
 import { accountKey } from '../auth/scope.js'

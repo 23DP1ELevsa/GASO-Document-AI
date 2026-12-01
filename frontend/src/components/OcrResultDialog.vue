@@ -1,4 +1,5 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import AppIcon from './AppIcon.vue'
 import BlobImage from './BlobImage.vue'

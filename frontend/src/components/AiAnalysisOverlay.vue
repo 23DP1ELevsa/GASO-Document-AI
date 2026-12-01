@@ -1,4 +1,5 @@
 <script setup>
+import { VDialog } from 'vuetify/components/VDialog'
 import { computed } from 'vue'
 import AppIcon from './AppIcon.vue'
 const props = defineProps({ active: Boolean, progress: Object })
