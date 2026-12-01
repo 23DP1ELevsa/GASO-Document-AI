@@ -49,6 +49,10 @@ async function login(page, user, password = 'sintetiska-parole-123') {
 async function logout(page) {
   await page.goto('/#/profile')
   await page.getByRole('button', { name: 'Izrakstīties' }).click()
+  await page
+    .getByRole('dialog', { name: 'Vai vēlaties izrakstīties?' })
+    .getByRole('button', { name: 'Izrakstīties' })
+    .click()
   await expect(page.getByRole('heading', { name: 'Laipni lūdzam!' })).toBeVisible({
     timeout: 20_000,
   })

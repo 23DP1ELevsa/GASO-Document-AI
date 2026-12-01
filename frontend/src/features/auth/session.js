@@ -19,6 +19,7 @@ let initialSession
 let refreshing
 let authChannel
 let changingAccount = false
+let guestCsrfReady = false
 
 const SESSION_NOTICE = 'gaso:session-notice'
 
@@ -157,15 +158,19 @@ export async function enterAccount(mode, data) {
   if (changingAccount || account.value) return
   changingAccount = true
   try {
-    const hasToken = Boolean(csrfHeaders()['X-XSRF-TOKEN'])
-    if (!hasToken) await request('csrf-cookie')
+    if (!guestCsrfReady || !csrfHeaders()['X-XSRF-TOKEN']) {
+      await request('csrf-cookie')
+      guestCsrfReady = true
+    }
     let user
     try {
       user = await request(mode, { method: 'POST', data })
     } catch (error) {
-      if (error.code !== 'csrf_expired' || !hasToken) throw error
+      if (error.code !== 'csrf_expired' || !csrfHeaders()['X-XSRF-TOKEN']) throw error
+      guestCsrfReady = false
       await request('csrf-cookie')
       user = await request(mode, { method: 'POST', data })
+      guestCsrfReady = true
     }
     assertUser(user)
     clearNotifications()

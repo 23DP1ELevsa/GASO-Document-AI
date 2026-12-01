@@ -251,7 +251,7 @@ test('login handles visibility, failed requests, loading and double submission',
   await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
 })
 
-test('stale CSRF is renewed once and login reuses the authenticated response without reloading', async ({
+test('login replaces stale CSRF before submitting and reuses the authenticated response', async ({
   page,
   context,
   baseURL,
@@ -272,10 +272,8 @@ test('stale CSRF is renewed once and login reuses the authenticated response wit
   let attempts = 0
   await context.route('**/api/auth/login', (route) => {
     requests.push('login')
-    if (++attempts === 1)
-      return route.fulfill({ status: 419, json: { error: { code: 'csrf_expired' } } })
-    if (attempts === 2) {
-      expect(route.request().headers()['x-xsrf-token']).toBe('new-test-token')
+    expect(route.request().headers()['x-xsrf-token']).toBe('new-test-token')
+    if (++attempts === 1) {
       return route.fulfill({
         status: 422,
         json: { error: { code: 'credentials_invalid' }, message: 'RAW' },
@@ -300,7 +298,7 @@ test('stale CSRF is renewed once and login reuses the authenticated response wit
   await submit.click()
   await expect(page.getByRole('link', { name: 'Profils' })).toBeVisible()
   expect(await page.evaluate(() => window.authNavigationMarker)).toBe(true)
-  expect(requests).toEqual(['me', 'login', 'csrf', 'login', 'login'])
+  expect(requests).toEqual(['me', 'csrf', 'login', 'login'])
 })
 
 test('short mobile viewport follows focus, respects safe areas and preserves the theme', async ({

@@ -8,6 +8,12 @@ import { enterAccount } from '../features/auth/session.js'
 import { account } from '../features/auth/scope.js'
 import { notify } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
+import {
+  characterCount,
+  passwordMaximum,
+  passwordMinimum,
+  phpTrim,
+} from '../features/auth/passwordPolicy.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,12 +32,6 @@ const formElement = ref(null)
 const errors = ref({})
 const busy = ref(false)
 
-const passwordMinimum = 12
-const passwordMaximum = 1024
-// Laravel uses mb_strlen for string length and PHP trim to check required fields.
-const characterCount = (value) => Array.from(value).length
-// eslint-disable-next-line no-control-regex
-const phpTrim = (value) => value.replace(/^[\x00\t\n\v\r ]+|[\x00\t\n\v\r ]+$/g, '')
 const passwordLength = computed(() => characterCount(form.password))
 const validPasswordLength = computed(
   () => passwordLength.value >= passwordMinimum && passwordLength.value <= passwordMaximum,

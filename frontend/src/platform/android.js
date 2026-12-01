@@ -16,6 +16,7 @@ export async function setupAndroid(router) {
     const { back } = router.options.history.state
     if (name === 'home' || name === 'login') App.exitApp()
     else if (['documents', 'profile'].includes(name)) router.replace({ name: 'home' })
+    else if (name === 'profile-password' && back !== '/profile') router.replace({ name: 'profile' })
     else if (name === 'register' && back !== '/login') router.replace({ name: 'login' })
     else if (back) router.back()
     else router.replace('/')

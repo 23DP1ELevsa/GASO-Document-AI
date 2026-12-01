@@ -21,6 +21,11 @@ const router = createRouter({
       component: () => import('../views/AuthView.vue'),
     },
     { path: '/profile', name: 'profile', component: () => import('../views/ProfileView.vue') },
+    {
+      path: '/profile/password',
+      name: 'profile-password',
+      component: () => import('../views/ChangePasswordView.vue'),
+    },
     { path: '/', name: 'home', component: () => import('../views/HomeView.vue') },
     {
       path: '/document/:id',

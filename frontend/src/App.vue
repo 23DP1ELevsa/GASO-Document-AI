@@ -69,7 +69,7 @@ const navigation = [
 const isScanning = computed(() => route.name === 'scan')
 const showNavigation = computed(() => navigation.some((item) => item.name === route.name))
 const showBack = computed(() =>
-  ['scan', 'document', 'settings', 'collections'].includes(route.name),
+  ['scan', 'document', 'settings', 'collections', 'profile-password'].includes(route.name),
 )
 function goBack() {
   if (activeView.value?.goBack) return activeView.value.goBack()
@@ -81,7 +81,14 @@ function goBack() {
 <template>
   <v-app>
     <a href="#main-content" class="skip-link" @click.prevent="focusMain">{{ t('app.skip') }}</a>
-    <div class="workspace" :class="{ 'scan-shell': isScanning, 'auth-shell': route.meta.guest }">
+    <div
+      class="workspace"
+      :class="{
+        'scan-shell': isScanning,
+        'auth-shell': route.meta.guest,
+        'profile-shell': ['profile', 'profile-password'].includes(route.name),
+      }"
+    >
       <AppHeader
         :back="showBack"
         :back-disabled="activeView?.backDisabled"
@@ -137,6 +144,11 @@ function goBack() {
 </template>
 
 <style scoped>
+.profile-shell {
+  --gutter: var(--space-12);
+  --shell-width: 100%;
+}
+
 .account-loading {
   display: flex;
   align-items: center;

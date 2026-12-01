@@ -24,6 +24,7 @@ export default {
     login: 'Pieslēgties',
     register: 'Reģistrēties',
     profile: 'Profils',
+    'profile-password': 'Mainīt paroli',
     back: 'Atpakaļ',
     document: 'Dokuments',
     collections: 'Komplekti',
