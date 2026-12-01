@@ -21,7 +21,10 @@ RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sess
 
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/php.ini /usr/local/etc/php/conf.d/production.ini
-RUN printf 'Listen ${PORT}\n' > /etc/apache2/ports.conf
 ENV PORT=8080
+RUN a2dismod mpm_event mpm_worker \
+    && a2enmod mpm_prefork \
+    && printf 'Listen ${PORT}\n' > /etc/apache2/ports.conf \
+    && apache2ctl configtest
 EXPOSE 8080
 CMD ["sh", "/var/www/html/docker/start.sh"]
