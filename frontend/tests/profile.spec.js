@@ -1,10 +1,17 @@
 import { employee, expect, test } from '../test-support/authFixture.js'
 import AxeBuilder from '@axe-core/playwright'
 
-test('profile and its confirmation fit in both themes and pass accessibility checks', async ({
+test('profile and password share the home layout in both themes and the confirmation is accessible', async ({
   page,
 }) => {
-  await page.goto('/#/profile')
+  await page.goto('/')
+  const shell = page.locator('.workspace')
+  const heading = page.locator('.page-heading')
+  async function horizontalBounds(locator) {
+    const { x, width } = await locator.boundingBox()
+    return { x, width }
+  }
+
   for (const theme of ['light', 'dark']) {
     if (theme === 'dark') {
       await page.getByRole('link', { name: 'Iestatījumi' }).click()
@@ -15,15 +22,19 @@ test('profile and its confirmation fit in both themes and pass accessibility che
       await page.getByRole('button', { name: 'Atpakaļ' }).click()
     }
     await expect(page.locator('.v-application')).toHaveClass(new RegExp(`v-theme--${theme}`))
+    await expect(page.getByRole('heading', { name: 'Sākums', exact: true })).toBeVisible()
+    const homeShell = await horizontalBounds(shell)
+    const homeContent = await horizontalBounds(heading)
+    await page.getByRole('link', { name: 'Profils' }).click()
     const signOut = page.getByRole('button', { name: 'Izrakstīties' })
     await expect(signOut).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
+    expect(await horizontalBounds(shell)).toEqual(homeShell)
     for (const card of [
       page.getByText('GASO darba konts').locator('../..'),
       page.getByRole('link', { name: /Mainīt paroli/ }),
     ]) {
-      expect((await card.boundingBox()).width).toBeGreaterThanOrEqual(viewportWidth - 28)
+      expect(await horizontalBounds(card)).toEqual(homeContent)
     }
     await signOut.click()
     const dialog = page.getByRole('dialog', { name: 'Vai vēlaties izrakstīties?' })
@@ -34,6 +45,13 @@ test('profile and its confirmation fit in both themes and pass accessibility che
     expect(result.violations.map(({ id }) => id)).toEqual([])
     await dialog.getByRole('button', { name: 'Atcelt' }).click()
     await expect(dialog).toBeHidden()
+    await page.getByRole('link', { name: /Mainīt paroli/ }).click()
+    const submit = page.getByRole('button', { name: 'Saglabāt jauno paroli' })
+    await expect(submit).toBeVisible()
+    expect(await horizontalBounds(shell)).toEqual(homeShell)
+    expect(await horizontalBounds(submit)).toEqual(homeContent)
+    await page.getByRole('button', { name: 'Atpakaļ' }).click()
+    await page.getByRole('link', { name: 'Sākums', exact: true }).click()
   }
 })
 

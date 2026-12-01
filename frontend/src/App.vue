@@ -81,14 +81,7 @@ function goBack() {
 <template>
   <v-app>
     <a href="#main-content" class="skip-link" @click.prevent="focusMain">{{ t('app.skip') }}</a>
-    <div
-      class="workspace"
-      :class="{
-        'scan-shell': isScanning,
-        'auth-shell': route.meta.guest,
-        'profile-shell': ['profile', 'profile-password'].includes(route.name),
-      }"
-    >
+    <div class="workspace" :class="{ 'scan-shell': isScanning, 'auth-shell': route.meta.guest }">
       <AppHeader
         :back="showBack"
         :back-disabled="activeView?.backDisabled"
@@ -144,11 +137,6 @@ function goBack() {
 </template>
 
 <style scoped>
-.profile-shell {
-  --gutter: var(--space-12);
-  --shell-width: 100%;
-}
-
 .account-loading {
   display: flex;
   align-items: center;

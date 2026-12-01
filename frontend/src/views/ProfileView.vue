@@ -108,7 +108,6 @@ async function logout() {
 
 <style scoped>
 .profile {
-  width: 100%;
   padding-block-end: var(--space-16);
 }
 .identity,

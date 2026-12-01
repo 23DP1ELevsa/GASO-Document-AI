@@ -82,7 +82,7 @@ async function submit(event) {
 </script>
 
 <template>
-  <section class="password-screen">
+  <section>
     <PageHeading title="Mainīt paroli" />
     <form ref="formElement" class="password-form" novalidate @submit.prevent="submit">
       <AuthField
@@ -113,10 +113,6 @@ async function submit(event) {
 </template>
 
 <style scoped>
-.password-screen {
-  max-width: 430px;
-  margin-inline: auto;
-}
 .password-form {
   display: grid;
   gap: var(--space-16);
