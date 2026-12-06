@@ -22,9 +22,22 @@ RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sess
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/php.ini /usr/local/etc/php/conf.d/production.ini
 ENV PORT=8080
+# Resolve Debian's enabled configuration at build time so runtime symlinks cannot add modules.
 RUN a2dismod mpm_event mpm_worker \
     && a2enmod mpm_prefork \
-    && printf 'Listen ${PORT}\n' > /etc/apache2/ports.conf \
-    && apache2ctl configtest
+    && cd /etc/apache2 \
+    && printf 'Listen ${PORT}\n' > ports.conf \
+    && while IFS= read -r line; do \
+        case "$line" in \
+            'IncludeOptional '*-enabled/*) \
+                pattern=${line#IncludeOptional }; \
+                for file in $pattern; do \
+                    [ -f "$file" ] || continue; \
+                    printf 'Include "%s"\n' "$(readlink -f "$file")"; \
+                done ;; \
+            *) printf '%s\n' "$line" ;; \
+        esac; \
+    done < apache2.conf > gaso.conf \
+    && apache2-foreground -d /etc/apache2 -f /etc/apache2/gaso.conf -t
 EXPOSE 8080
 CMD ["sh", "/var/www/html/docker/start.sh"]
