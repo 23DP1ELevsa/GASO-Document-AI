@@ -17,7 +17,7 @@ Pēc pieslēgšanās lietotājs pievieno dokumenta fotogrāfijas, pārskata AI a
 
 [MongoDB iestatīšana Windows un VS Code](docs/mongodb-windows.md)
 
-[Railway un Android produkcijas būvējuma instrukcija](README.railway.md)
+[Android produkcijas būvējums un GitHub Releases](RELEASE.md)
 
 ## Palaišana no VS Code
 
@@ -129,13 +129,9 @@ Pielāgo URI savam atsevišķajam lokālajam MongoDB. Testi veido nejauši nosau
 
 Backend normalizē e-pastu un piemēro `AUTH_EMAIL_DOMAIN` un `AUTH_EMAIL_LOCAL_PATTERN`. Parolē vajag vismaz 12 rakstzīmes, un MongoDB glabā Argon2id jaucējvērtību. `email_verified_at` paliek `null`.
 
-Produkcijas Android reģistrācijai iestati `AUTH_EMAIL_DOMAIN` Railway mainīgajos. Administrators izveido kodu ar šo Laravel komandu izvietotajā backend servisā.
+Android lietotnē izvēlies **Reģistrēties** un ievadi vārdu, uzvārdu, darba e-pastu, paroli un paroles apstiprinājumu. Reģistrācija ir pieejama patstāvīgi. `POST /api/auth/mobile/register` izveido kontu un ierīces tokenu vienā MongoDB Atlas transakcijā, atgriež HTTP 201 un `{ user, token }`. Lietotne saglabā tokenu aizsargātā glabātavā un uzreiz pieslēdz lietotāju.
 
-```bash
-php artisan account:create-invite vards.uzvards@example.test
-```
-
-Komanda izvada kodu, kas septiņas dienas der vienai reģistrācijai ar norādīto e-pasta adresi. Kodu nodod adresātam privāti. Android lietotnē izvēlas **Reģistrēties** un ievada šo adresi, kodu un paroli. `POST /api/auth/mobile/register` atgriež HTTP 201 un `{ user, token }` tajā pašā formātā kā mobilā pieslēgšanās. MongoDB Atlas transakcijā tiek izmantots kods un izveidots konts ar ierīces tokenu.
+Produkcijā izmanto Railway jau iestatīto `AUTH_EMAIL_DOMAIN`. Testēšanas laikā domēna pārbaude apliecina ievadītās adreses atbilstību konfigurācijai. E-pasta adreses īpašumtiesību un darba attiecību pārbaudei vajadzīgs atsevišķs process. Reģistrācijai darbojas pieprasījumu limits pēc IP adreses, un AI analīzei turpina piemērot esošos lietotāja, globālos un patēriņa limitus.
 
 Lokālajā pārlūka režīmā pēc reģistrācijas vai pieslēgšanās Sanctum izmanto Laravel HttpOnly sesijas sīkdatni un CSRF aizsardzību. Sesijas sīkdatne darbojas pārlūka sesijas laikā, servera pieprasījumu neaktivitātes limits pēc noklusējuma ir 120 minūtes un absolūtais limits ir astoņas stundas. Izrakstīšanās atsauc pašreizējo sesiju. Paroles maiņa un darbība **Atsaukt pārējās sesijas** saglabā šo pārlūka sesiju un atsauc iepriekšējās. Deaktivizēti konti saņem HTTP 401.
 
@@ -155,6 +151,14 @@ Sanctum 4.5 un MongoDB Laravel 5.12 saderība pārbaudīta WSL2 ar PHP 8.5. Ier�
 Lietotnes API klienti sūta `X-GASO-Account` ar pašreizējā konta ID un rakstīšanas pieprasījumos izmanto `X-XSRF-TOKEN`. Serveris pārbauda, ka konta ID atbilst sesijai, un nosaka īpašnieku no autentificētā lietotāja.
 
 [Datu modelis, īpašumtiesību indeksi un migrācijas instrukcija](docs/mongodb-windows.md#8-datu-modelis-un-api)
+
+## Android atjauninājumi
+
+Produkcijas lietotne fonā pārbauda jaunāko stabilo GitHub laidienu palaišanas laikā un atgriežoties lietotnē. Starp automātiskām pārbaudēm ir vismaz sešas stundas. Sadaļā **Iestatījumi → Par lietotni** iespējams pārbaudīt atjauninājumus uzreiz, redzēt instalēto versiju un atkārtoti atvērt pieejamā atjauninājuma logu.
+
+Lietotne atliek paziņojumu līdz darba pabeigšanai. Poga **Vēlāk** atliek automātisko paziņojumu par konkrēto versiju. Android pārbauda lejupielādētā APK atbilstību pirms sistēmas instalēšanas loga atvēršanas. Lietotājs apstiprina instalēšanu, un atjauninājums saglabā lietotnes datus.
+
+[Būvējuma, parakstīšanas un publicēšanas instrukcija](RELEASE.md)
 
 ## Darbība un datu modelis
 

@@ -82,7 +82,6 @@ return Application::configure(basePath: dirname(__DIR__))
                         $rule === 'Email' => 'invalid_email',
                         $rule === 'Confirmed' => 'confirmed',
                         $rule === 'Min' && $field === 'password' => 'password_weak',
-                        $field === 'invitation_code' => 'invitation_invalid',
                         $field === 'email' && ($rule === ClosureValidationRule::class || $rule === null) => 'work_email',
                         default => 'invalid_value',
                     };

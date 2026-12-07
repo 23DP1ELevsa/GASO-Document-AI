@@ -69,7 +69,8 @@ function goBack() {
   else return router.replace({ name: 'collections' })
 }
 const locked = computed(() => busy.value || delivering.value)
-defineExpose({ goBack, backDisabled: locked })
+const updateBlocked = computed(() => locked.value || creating.value)
+defineExpose({ goBack, backDisabled: locked, updateBlocked })
 function clearPdf() {
   pdfBlob.value = pdfRevision.value = null
 }

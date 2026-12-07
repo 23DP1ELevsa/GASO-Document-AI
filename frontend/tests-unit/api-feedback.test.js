@@ -59,15 +59,6 @@ test('machine codes override HTTP status and legacy or malformed responses never
   )
 })
 
-test('registration maps rejected invitations to the invitation field', () => {
-  const failure = authFailure(
-    { error: { code: 'invitation_invalid', fields: { invitation_code: 'invitation_invalid' } } },
-    422,
-    'register',
-  )
-  assert.match(failure.fields.invitation_code[0], /Uzaicinājuma kods nav derīgs/)
-})
-
 test('recognition explains configuration, quota, rate limits and timeouts in Latvian', () => {
   for (const [code, message] of [
     ['ai_disabled', /ir izslēgta/],

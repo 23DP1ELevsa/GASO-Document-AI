@@ -29,6 +29,8 @@ const saved = shallowRef(null),
   preview = shallowRef(null),
   trigger = shallowRef(null),
   editable = ref(false),
+  openingEditor = ref(false),
+  collectionDialog = ref(null),
   memberships = ref([]),
   collectionName = ref('')
 notifyFeedback({ error })
@@ -104,8 +106,13 @@ function goBack() {
         : { name: 'documents' },
   )
 }
-defineExpose({ goBack })
+const updateBlocked = computed(
+  () => pdf.value || preview.value || openingEditor.value || collectionDialog.value?.updateBlocked,
+)
+defineExpose({ goBack, updateBlocked })
 async function edit() {
+  if (openingEditor.value) return
+  openingEditor.value = true
   try {
     if (scanner.dirty.value) await scanner.save()
     await scanner.open(item.value.sessionId)
@@ -117,6 +124,8 @@ async function edit() {
     await router.push({ name: 'scan', query: { draft: item.value.sessionId } })
   } catch (reason) {
     error.value = errorMessage(reason, 'storage', 'Neizdevās atvērt rediģēšanu.')
+  } finally {
+    openingEditor.value = false
   }
 }
 function show(page, event) {
@@ -192,7 +201,12 @@ onUnmounted(() => {
       <v-btn v-if="editable" variant="tonal" block @click="edit">{{
         frozen ? 'Rediģēt sākotnējo dokumentu' : 'Rediģēt'
       }}</v-btn>
-      <AddToCollection v-if="!frozen" :controller="controller" :document-id="item.id" />
+      <AddToCollection
+        v-if="!frozen"
+        ref="collectionDialog"
+        :controller="controller"
+        :document-id="item.id"
+      />
     </template>
     <ImagePreviewDialog
       :page="preview"

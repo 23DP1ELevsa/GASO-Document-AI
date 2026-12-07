@@ -14,7 +14,6 @@ const fields = {
   required: 'Aizpildiet šo lauku.',
   invalid_email: 'Lūdzu, ievadiet derīgu e-pasta adresi.',
   work_email: 'Izmantojiet atļautu darba e-pasta adresi.',
-  invitation_invalid: 'Uzaicinājuma kods nav derīgs. Pārbaudiet kodu un darba e-pasta adresi.',
   email_taken: 'Konts ar šo e-pasta adresi jau pastāv.',
   credentials_invalid: credentials,
   password_weak: 'Parole neatbilst drošības prasībām.',
@@ -105,7 +104,6 @@ export function authFailure(payload, status, action) {
   const fieldCodes = payload?.error?.fields
   for (const field of [
     'email',
-    'invitation_code',
     'password',
     'password_confirmation',
     'firstName',

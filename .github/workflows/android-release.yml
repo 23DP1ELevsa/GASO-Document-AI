@@ -1,0 +1,146 @@
+name: Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      changelog:
+        description: Release notes in Latvian
+        type: string
+        required: true
+      publish:
+        description: Publish to GitHub Releases
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VITE_API_BASE_URL: https://gaso-api-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Test and sync production assets
+        working-directory: frontend
+        run: |
+          npm run test:unit
+          npm run android:sync:production
+      - name: Assemble release APK
+        working-directory: frontend/android
+        run: bash gradlew --no-daemon assembleRelease
+      - name: Sign release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/gaso-signing.XXXXXX")"
+          trap 'rm -f -- "$work/gaso-release.jks" "$work/aligned.apk"; rmdir -- "$work"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/gaso-release.jks"
+          unset ANDROID_KEYSTORE_BASE64
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p dist
+          "$tools/zipalign" -P 16 -f 4 frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
+          "$tools/apksigner" sign --ks "$work/gaso-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out dist/gaso-document-ai.apk "$work/aligned.apk"
+      - name: Generate and verify release assets
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/gaso-changelog.txt"
+          node frontend/scripts/release-manifest.mjs prepare dist/gaso-document-ai.apk dist "$RUNNER_TEMP/gaso-changelog.txt"
+          node frontend/scripts/release-manifest.mjs verify dist/gaso-document-ai.apk dist/update.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: gaso-document-ai-android
+          path: |
+            dist/gaso-document-ai.apk
+            dist/update.json
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v7
+        with:
+          name: gaso-document-ai-android
+          path: dist
+      - name: Verify and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = '23DP1ELevsa/GASO-Document-AI'
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          sdkmanager 'build-tools;36.0.0'
+          node frontend/scripts/release-manifest.mjs verify dist/gaso-document-ai.apk dist/update.json
+          if [[ "$(jq -er .versionCode dist/update.json)" -le 1 ]]; then
+            echo 'versionCode must exceed the installed 0.1.0 baseline.'
+            exit 1
+          fi
+          tag="v$(jq -er .versionName dist/update.json)"
+          refs="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$refs" && "$(awk 'END { print $1 }' <<< "$refs")" != "$GITHUB_SHA" ]]; then
+            echo "Tag $tag already points to a different commit."
+            exit 1
+          fi
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+          while IFS= read -r previous; do
+            [[ -z "$previous" ]] && continue
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern update.json \
+              --output "$RUNNER_TEMP/gaso-previous.json" --clobber -- "$previous"
+            node frontend/scripts/release-manifest.mjs newer dist/update.json "$RUNNER_TEMP/gaso-previous.json" "$previous"
+          done <<< "$releases"
+          jq -er .changelog dist/update.json > "$RUNNER_TEMP/gaso-release-notes.txt"
+          gh release create --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "GASO Document AI $tag" --notes-file "$RUNNER_TEMP/gaso-release-notes.txt" \
+            -- "$tag" dist/gaso-document-ai.apk dist/update.json
+          gh release edit --repo "$GITHUB_REPOSITORY" --draft=false --latest -- "$tag"

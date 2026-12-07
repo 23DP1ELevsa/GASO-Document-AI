@@ -61,7 +61,7 @@ class ProductionApiAccessTest extends TestCase
             'Access-Control-Request-Headers' => 'content-type',
         ])->assertNoContent()->assertHeader('Access-Control-Allow-Origin', $origin);
         $this->postJson($register, [], ['Origin' => $origin])
-            ->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'required');
+            ->assertUnprocessable()->assertJsonPath('error.fields.email', 'required');
         $this->postJson($register, [], ['Origin' => 'https://unrelated.example'])->assertForbidden();
         foreach (['login', 'register'] as $action) {
             $this->post(self::API.'/api/auth/mobile/'.$action, ['email' => 'a.b@example.test'])

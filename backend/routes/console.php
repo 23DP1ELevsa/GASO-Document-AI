@@ -1,7 +1,5 @@
 <?php
 
-use App\Accounts\AccountInvitations;
-use App\Accounts\AccountRegistration;
 use App\DocumentStorage\IncompleteUploads;
 use App\DocumentStorage\LegacyAssignment;
 use App\DocumentStorage\StorageDatabase;
@@ -10,9 +8,7 @@ use App\Http\Controllers\AccountController;
 use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use MongoDB\Driver\Exception\BulkWriteException;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -41,61 +37,6 @@ Artisan::command('production:prepare', function (StorageDatabase $storage) {
 
     return $this->call('document-storage:check', ['--indexes' => true]);
 })->purpose('Validate the production configuration and initialize MongoDB indexes');
-
-Artisan::command('account:create-tester {email} {firstName} {lastName}', function (AccountRegistration $registration) {
-    if (! app()->isProduction() || ! $this->input->isInteractive()) {
-        $this->error('Run interactively on the production pilot backend.');
-
-        return 1;
-    }
-    $validator = Validator::make([
-        'email' => AccountController::normalizeEmail($this->argument('email')),
-        'firstName' => trim($this->argument('firstName')),
-        'lastName' => trim($this->argument('lastName')),
-        'password' => $this->secret('Temporary tester password', false),
-        'password_confirmation' => $this->secret('Confirm tester password', false),
-    ], AccountRegistration::rules());
-    if ($validator->fails()) {
-        foreach ($validator->errors()->all() as $error) {
-            $this->error($error);
-        }
-
-        return 1;
-    }
-    try {
-        $registration->create($validator->validated());
-    } catch (BulkWriteException $error) {
-        if ($error->getCode() !== 11000) {
-            throw $error;
-        }
-        $this->error('An account already exists for this email.');
-
-        return 1;
-    }
-    $this->info('Tester account created.');
-
-    return 0;
-})->purpose('Provision a synthetic pilot account directly');
-
-Artisan::command('account:create-invite {email}', function (AccountInvitations $invitations) {
-    $email = AccountController::normalizeEmail($this->argument('email'));
-    $validator = Validator::make(['email' => $email], ['email' => AccountRegistration::emailRules()]);
-    if ($validator->fails()) {
-        $this->error($validator->errors()->first('email'));
-
-        return 1;
-    }
-
-    if (User::where('email', $email)->exists()) {
-        $this->error('An account already exists for this email.');
-
-        return 1;
-    }
-
-    $this->line($invitations->create($email));
-
-    return 0;
-})->purpose('Create a single-use Android registration code for a work email, valid for seven days');
 
 Artisan::command('account:revoke-tester {email} {--disable : Also disable future sign-ins}', function () {
     if (! app()->isProduction()) {

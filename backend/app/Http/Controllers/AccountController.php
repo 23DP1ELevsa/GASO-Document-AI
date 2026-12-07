@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Accounts\AccountInvitations;
 use App\Accounts\AccountRegistration;
 use App\Accounts\AccountSessions;
 use App\DocumentStorage\DocumentStorage;
@@ -28,7 +27,7 @@ final class AccountController extends Controller
         return is_string($value) ? strtolower(trim($value)) : $value;
     }
 
-    public function register(Request $request, AccountRegistration $registration, AccountInvitations $invitations)
+    public function register(Request $request, AccountRegistration $registration)
     {
         $request->merge(['email' => self::normalizeEmail($request->input('email'))]);
         foreach (['firstName', 'lastName'] as $field) {
@@ -37,28 +36,15 @@ final class AccountController extends Controller
             }
         }
         $mobile = $request->routeIs('account.mobile.register');
-        $rules = AccountRegistration::rules();
-        if ($mobile) {
-            $rules['invitation_code'] = ['bail', 'required', 'string', 'size:'.AccountInvitations::CODE_LENGTH, 'regex:/^[0-9a-fA-F]+$/D'];
-        }
-        $values = $request->validate($rules, $this->messages());
+        $values = $request->validate(AccountRegistration::rules(), $this->messages());
         try {
             if ($mobile) {
                 $connection = (new User)->getConnection();
-                $session = $connection->transaction(function () use ($registration, $invitations, $values) {
-                    if (! $invitations->redeem($values['email'], $values['invitation_code'])) {
-                        return null;
-                    }
 
-                    // The invitation, user and bearer token commit together.
-                    return $this->mobileSession($registration->create($values, signedIn: true), 201);
-                }, 3);
-
-                if ($session === null) {
-                    $this->rejectField('invitation_invalid', 'invitation_code', 'Uzaicinājuma kods nav derīgs.');
-                }
-
-                return $session;
+                return $connection->transaction(
+                    fn () => $this->mobileSession($registration->create($values, signedIn: true), 201),
+                    3,
+                );
             }
 
             $user = $registration->create($values);
@@ -203,8 +189,6 @@ final class AccountController extends Controller
             'email.email' => 'Ievadiet derīgu darba e-pasta adresi.',
             'password.min' => 'Parolei jābūt vismaz 12 rakstzīmes garai.',
             'password.confirmed' => 'Paroles nesakrīt.',
-            'invitation_code.size' => 'Uzaicinājuma kods nav derīgs.',
-            'invitation_code.regex' => 'Uzaicinājuma kods nav derīgs.',
         ];
     }
 }

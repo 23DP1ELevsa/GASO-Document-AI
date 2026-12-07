@@ -2,12 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Accounts\AccountInvitations;
 use App\Accounts\AccountRegistration;
 use App\Models\PersonalAccessToken;
 use App\Providers\AppServiceProvider;
 use Illuminate\Cache\RateLimiter;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -108,31 +106,21 @@ class ProductionMobileAccountTest extends IsolatedMongoTestCase
         $this->assertGreaterThan(0, $this->mongo->selectCollection('cache')->countDocuments());
     }
 
-    public function test_admin_invitation_registers_and_signs_in_exactly_once(): void
+    public function test_self_registration_creates_an_account_and_authenticates(): void
     {
         $this->requireTransactions();
         $account = $this->registration();
-        $exit = Artisan::call('account:create-invite', ['email' => '  IEVA.USER@EXAMPLE.TEST  ']);
-        $code = trim(Artisan::output());
-        $this->assertSame(0, $exit);
-        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $code);
-        $invites = $this->mongo->selectCollection('account_invitations');
-        $this->assertNull($invites->findOne(['_id' => $code]));
-        $this->assertSame($account['email'], $invites->findOne(['_id' => hash('sha256', $code)])['email']);
-
-        $submit = fn (array $changes = []) => $this->postJson(self::AUTH.'register', array_replace(
-            $account, ['invitation_code' => $code], $changes
-        ), $this->headers());
-        $submit(['invitation_code' => ''])->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'required');
+        $submit = fn (array $changes = []) => $this->postJson(
+            self::AUTH.'register', array_replace($account, $changes), $this->headers(),
+        );
+        $submit(['email' => 'invalid'])->assertUnprocessable()->assertJsonPath('error.fields.email', 'invalid_email');
         $submit(['email' => 'ieva.user@gaso.lv'])->assertUnprocessable()->assertJsonPath('error.fields.email', 'work_email');
         $submit(['password' => 'short', 'password_confirmation' => 'short'])
             ->assertUnprocessable()->assertJsonPath('error.fields.password', 'password_weak');
         $submit(['password_confirmation' => 'different'])
             ->assertUnprocessable()->assertJsonPath('error.fields.password', 'confirmed');
-        $submit(['email' => 'rita.user@example.test'])
-            ->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'invitation_invalid');
 
-        $response = $submit(['email' => '  IEVA.USER@EXAMPLE.TEST  ', 'invitation_code' => strtoupper($code)])
+        $response = $submit(['email' => '  IEVA.USER@EXAMPLE.TEST  '])
             ->assertCreated()->assertJsonPath('user.email', $account['email'])
             ->assertJsonPath('user.role', 'employee')->assertJsonPath('user.emailVerifiedAt', null)
             ->assertCookieMissing(config('session.cookie'))->assertCookieMissing('XSRF-TOKEN');
@@ -141,44 +129,23 @@ class ProductionMobileAccountTest extends IsolatedMongoTestCase
         $stored = $this->mongo->selectCollection('users')->findOne(['email' => $account['email']]);
         $this->assertTrue(Hash::driver('argon2id')->check($account['password'], $stored['password']));
         $this->assertInstanceOf(UTCDateTime::class, $stored['lastLoginAt']);
-        $this->assertSame(0, $invites->countDocuments());
-        $submit()->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'invitation_invalid');
+        $submit()->assertUnprocessable()->assertJsonPath('error.fields.email', 'email_taken');
+        $this->assertSame(2, $this->mongo->selectCollection('users')->countDocuments());
+        $this->assertSame(1, $this->mongo->selectCollection('personal_access_tokens')->countDocuments());
+        $this->login();
     }
 
-    public function test_expired_invitation_is_rejected_and_duplicate_account_rolls_back_redemption(): void
-    {
-        $this->requireTransactions();
-        $invitations = app(AccountInvitations::class);
-        $existing = $invitations->create(self::ACCOUNT['email']);
-        $expired = $invitations->create($this->registration()['email']);
-        $this->mongo->selectCollection('account_invitations')->updateOne(
-            ['_id' => hash('sha256', $expired)], ['$set' => ['expiresAt' => new UTCDateTime(now()->subMinute())]]
-        );
-
-        $this->postJson(self::AUTH.'register', $this->registration() + ['invitation_code' => $expired], $this->headers())
-            ->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'invitation_invalid');
-        $this->postJson(self::AUTH.'register', array_replace($this->registration(), self::ACCOUNT, [
-            'password_confirmation' => self::ACCOUNT['password'], 'invitation_code' => $existing,
-        ]), $this->headers())->assertUnprocessable()->assertJsonPath('error.fields.email', 'email_taken');
-
-        $this->assertSame(1, $this->mongo->selectCollection('users')->countDocuments());
-        $this->assertSame(0, $this->mongo->selectCollection('personal_access_tokens')->countDocuments());
-        $this->assertNotNull($this->mongo->selectCollection('account_invitations')->findOne(['_id' => hash('sha256', $existing)]));
-    }
-
-    public function test_failed_token_write_rolls_back_account_and_invitation(): void
+    public function test_failed_token_write_rolls_back_account(): void
     {
         $this->requireTransactions();
         $account = $this->registration();
-        $code = app(AccountInvitations::class)->create($account['email']);
         PersonalAccessToken::creating(static function () {
             throw new RuntimeException('Synthetic token write failure');
         });
 
-        $this->postJson(self::AUTH.'register', $account + ['invitation_code' => $code], $this->headers())
+        $this->postJson(self::AUTH.'register', $account, $this->headers())
             ->assertInternalServerError()->assertExactJson(['error' => ['code' => 'server_error']]);
         $this->assertSame(1, $this->mongo->selectCollection('users')->countDocuments());
-        $this->assertNotNull($this->mongo->selectCollection('account_invitations')->findOne(['_id' => hash('sha256', $code)]));
     }
 
     public function test_registration_throttle_persists_in_mongodb(): void

@@ -9,9 +9,19 @@ import { useAppearance } from '../composables/useAppearance'
 import { usePwa } from '../composables/usePwa'
 import { t } from '../locales'
 import { usePdfPreferences } from '../features/pdf/usePdfPreferences'
+import {
+  checkForUpdates,
+  checkMessages,
+  openUpdate,
+  updateCheck,
+  updatesEnabled,
+} from '../features/updates/androidUpdates.js'
 const { mode: defaultMode, setMode, error: pdfSettingsError } = usePdfPreferences()
 const { isDark, setTheme } = useAppearance()
 const { installEvent, install } = usePwa()
+const lastChecked = computed(() =>
+  updateCheck.lastResult ? new Date(updateCheck.lastResult.at).toLocaleString('lv-LV') : '',
+)
 notifyFeedback({
   error: computed(() => (pdfSettingsError.value ? 'Neizdevās saglabāt PDF iestatījumu.' : '')),
 })
@@ -64,6 +74,32 @@ notifyFeedback({
         <p>{{ t('pwa.installText') }}</p>
         <v-btn color="primary" @click="install">{{ t('pwa.install') }}</v-btn></v-card
       >
+      <template v-if="updatesEnabled">
+        <h2 class="settings-label">Par lietotni</h2>
+        <v-card class="settings-card bordered-card">
+          <h3>GASO Document AI</h3>
+          <p>Instalētā versija {{ updateCheck.installed?.versionName || '—' }}</p>
+          <p role="status">
+            {{
+              updateCheck.checking
+                ? 'Tiek pārbaudīti atjauninājumi...'
+                : checkMessages[updateCheck.lastResult?.status] ||
+                  'Atjauninājumi vēl nav pārbaudīti.'
+            }}
+          </p>
+          <p v-if="lastChecked" class="small-muted">Pēdējā pārbaude {{ lastChecked }}</p>
+          <v-btn color="primary" :disabled="updateCheck.checking" @click="checkForUpdates(true)">
+            Pārbaudīt atjauninājumus
+          </v-btn>
+          <v-btn
+            v-if="updateCheck.installed && updateCheck.available"
+            variant="tonal"
+            @click="openUpdate"
+          >
+            Atjauninājums {{ updateCheck.available.versionName }}
+          </v-btn>
+        </v-card>
+      </template>
       <a
         class="settings-project-link"
         href="https://github.com/23DP1ELevsa/GASO-Document-AI"

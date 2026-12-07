@@ -66,7 +66,6 @@ final class StorageDatabase
         ]);
         $this->collection('users')->createIndex(['email' => 1], ['unique' => true]);
         $this->collection('account_sessions')->createIndex(['expiresAt' => 1], ['expireAfterSeconds' => 0]);
-        $this->collection('account_invitations')->createIndex(['expiresAt' => 1], ['expireAfterSeconds' => 0]);
         $this->collection('personal_access_tokens')->createIndex(['token' => 1], ['unique' => true]);
         $this->collection('personal_access_tokens')->createIndex(['tokenable_type' => 1, 'tokenable_id' => 1]);
         $this->collection('personal_access_tokens')->createIndex(['expires_at' => 1], ['expireAfterSeconds' => 0]);

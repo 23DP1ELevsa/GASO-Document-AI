@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from './components/AppIcon.vue'
 import AppHeader from './components/AppHeader.vue'
@@ -11,10 +11,30 @@ import { hasUnsavedChanges } from './features/scanning/scanActivity.js'
 import { notify, notifyFeedback } from './composables/useNotifications.js'
 import { account } from './features/auth/scope.js'
 import { checkingSession } from './features/auth/session.js'
+import { updateCheck, useAndroidUpdates } from './features/updates/androidUpdates.js'
 
+const AndroidUpdateDialog = defineAsyncComponent(
+  () => import('./components/AndroidUpdateDialog.vue'),
+)
 const route = useRoute()
 const router = useRouter()
 const activeView = shallowRef(null)
+const updateBlocked = computed(
+  () =>
+    !route.name ||
+    route.meta.guest ||
+    checkingSession.value ||
+    route.name === 'scan' ||
+    activeView.value?.updateBlocked,
+)
+const { selected, phase, busy, received, feedback, cancelling, download, cancel, later } =
+  useAndroidUpdates(updateBlocked)
+function closeUpdateOnBack(event) {
+  if (!selected.value) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  later()
+}
 const { isDark, setTheme, storageUnavailable } = useAppearance()
 const { updateAvailable, offlineError, update } = usePwa()
 const offlineWarning = computed(() => (offlineError.value ? t('pwa.error') : ''))
@@ -55,11 +75,13 @@ onMounted(() => {
   window.addEventListener('online', connectionChanged)
   window.addEventListener('offline', connectionChanged)
   window.addEventListener('beforeunload', protectChanges)
+  window.addEventListener('gaso:back', closeUpdateOnBack, true)
 })
 onUnmounted(() => {
   window.removeEventListener('online', connectionChanged)
   window.removeEventListener('offline', connectionChanged)
   window.removeEventListener('beforeunload', protectChanges)
+  window.removeEventListener('gaso:back', closeUpdateOnBack, true)
 })
 const navigation = [
   { name: 'home', icon: 'home' },
@@ -133,6 +155,19 @@ function goBack() {
       </nav>
       <div id="app-footer"></div>
     </div>
+    <AndroidUpdateDialog
+      v-if="selected"
+      :installed="updateCheck.installed"
+      :release="selected"
+      :phase="phase"
+      :busy="busy"
+      :received="received"
+      :feedback="feedback"
+      :cancelling="cancelling"
+      @later="later"
+      @download="download"
+      @cancel="cancel"
+    />
   </v-app>
 </template>
 

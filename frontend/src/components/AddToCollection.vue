@@ -1,6 +1,6 @@
 <script setup>
 import { VDialog } from 'vuetify/components/VDialog'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { notify, notifyFeedback } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
 import {
@@ -14,10 +14,15 @@ const open = ref(false),
   chosen = ref(''),
   name = ref(''),
   error = ref(''),
+  opening = ref(false),
   saving = ref(false),
   addedId = ref(null)
 notifyFeedback({ error })
+const updateBlocked = computed(() => opening.value || open.value || saving.value)
+defineExpose({ updateBlocked })
 async function show() {
+  if (opening.value) return
+  opening.value = true
   error.value = ''
   try {
     items.value = await listCollections()
@@ -25,6 +30,8 @@ async function show() {
     open.value = true
   } catch {
     error.value = 'Neizdevās atvērt komplektus.'
+  } finally {
+    opening.value = false
   }
 }
 async function add() {

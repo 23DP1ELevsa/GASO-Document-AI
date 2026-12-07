@@ -5,7 +5,6 @@ import AppIcon from '../components/AppIcon.vue'
 import AuthField from '../components/AuthField.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { enterAccount } from '../features/auth/session.js'
-import { mobileApi } from '../features/api.js'
 import { account } from '../features/auth/scope.js'
 import { notify } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
@@ -19,7 +18,6 @@ import {
 const route = useRoute()
 const router = useRouter()
 const registration = computed(() => route.name === 'register')
-const needsInvitation = computed(() => registration.value && mobileApi)
 watch(account, (user) => {
   if (user && route.meta.guest) void router.replace({ name: 'home' })
 })
@@ -27,7 +25,6 @@ const form = reactive({
   firstName: '',
   lastName: '',
   email: '',
-  invitation_code: '',
   password: '',
   password_confirmation: '',
 })
@@ -35,7 +32,6 @@ const formElement = ref(null)
 const errors = ref({})
 const busy = ref(false)
 watch(registration, () => {
-  form.invitation_code = ''
   errors.value = {}
 })
 
@@ -78,10 +74,6 @@ function validate(emailInput) {
   else if (characterCount(email) > 254) invalid.email = [tooLong(254)]
   else if (emailInput.validity.typeMismatch)
     invalid.email = ['Ievadiet derīgu darba e-pasta adresi.']
-
-  if (needsInvitation.value && !phpTrim(form.invitation_code)) {
-    invalid.invitation_code = [required]
-  }
 
   if (!phpTrim(form.password)) invalid.password = [required]
   else if (passwordLength.value > passwordMaximum) invalid.password = [tooLong(passwordMaximum)]
@@ -199,20 +191,6 @@ onUnmounted(() => {
         enterkeyhint="next"
         :errors="errors.email"
         @update:model-value="clearError('email')"
-      />
-
-      <AuthField
-        v-if="needsInvitation"
-        v-model="form.invitation_code"
-        name="invitation_code"
-        label="Uzaicinājuma kods"
-        icon="lock"
-        autocomplete="off"
-        autocapitalize="none"
-        spellcheck="false"
-        enterkeyhint="next"
-        :errors="errors.invitation_code"
-        @update:model-value="clearError('invitation_code')"
       />
 
       <div class="auth-password">
