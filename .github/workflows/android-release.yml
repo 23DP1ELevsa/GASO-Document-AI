@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: android-release
   cancel-in-progress: false
@@ -38,8 +42,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - &setup_android
+        name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - &verify_android
+        name: Verify Android SDK and tools
+        run: |
+          : "${ANDROID_HOME:?Android SDK setup did not set ANDROID_HOME}"
+          command -v sdkmanager
+          sdkmanager --version
+          licenses="$(LC_ALL=C sdkmanager --sdk_root="$ANDROID_HOME" --licenses </dev/null)"
+          if [[ "$licenses" != *"All SDK package licenses accepted"* ]]; then
+            echo 'Android SDK licenses are not fully accepted.' >&2
+            exit 1
+          fi
+          echo 'Android SDK licenses accepted.'
+          test -r "$ANDROID_HOME/platforms/android-36/android.jar"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/platform-tools/adb" version
+          "$tools/aapt2" version
+          "$tools/apksigner" version
+          test -x "$tools/zipalign"
+          printf 'ANDROID_BUILD_TOOLS=%s\n' "$tools" >> "$GITHUB_ENV"
+      - name: Verify Gradle Wrapper
+        working-directory: frontend/android
+        run: bash gradlew --version
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -68,10 +99,9 @@ jobs:
           trap 'rm -f -- "$work/gaso-release.jks" "$work/aligned.apk"; rmdir -- "$work"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/gaso-release.jks"
           unset ANDROID_KEYSTORE_BASE64
-          tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p dist
-          "$tools/zipalign" -P 16 -f 4 frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$tools/apksigner" sign --ks "$work/gaso-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+          "$ANDROID_BUILD_TOOLS/zipalign" -P 16 -f 4 frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
+          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$work/gaso-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out dist/gaso-document-ai.apk "$work/aligned.apk"
       - name: Generate and verify release assets
@@ -107,6 +137,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - *setup_android
+      - *verify_android
       - uses: actions/download-artifact@v7
         with:
           name: gaso-document-ai-android
@@ -119,7 +151,6 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = '23DP1ELevsa/GASO-Document-AI'
           test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
-          sdkmanager 'build-tools;36.0.0'
           node frontend/scripts/release-manifest.mjs verify dist/gaso-document-ai.apk dist/update.json
           if [[ "$(jq -er .versionCode dist/update.json)" -le 1 ]]; then
             echo 'versionCode must exceed the installed 0.1.0 baseline.'
