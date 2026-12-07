@@ -189,7 +189,7 @@ test('cancellation and AI errors preserve scans and allow manual or scan-only ex
   )
   await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
   await expect(
-    page.getByText('Neizdevās atpazīt dokumentu. Mēģiniet vēlreiz.', { exact: true }),
+    page.getByText('AI atpazīšana ir izslēgta. Varat aizpildīt datus manuāli.', { exact: true }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /lokāli|Atpazīt tekstu/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Izlaist — saglabāt tikai skenējumu' }).click()

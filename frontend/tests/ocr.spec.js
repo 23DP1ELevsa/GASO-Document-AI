@@ -61,6 +61,7 @@ test('Latvian image analysis preserves original photos, manual edits and reloade
     .getByTestId('draft-card')
     .getByRole('button', { name: 'Turpināt', exact: true })
     .click()
+  await expect(page).toHaveURL(/#\/scan\?draft=/)
   await page.reload()
   await expect(page.locator('.compact-attributes')).toContainText('Pārbaudīts nosūtītājs')
   expect(await originalHashes(page)).toEqual(before)

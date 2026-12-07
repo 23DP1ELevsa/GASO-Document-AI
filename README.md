@@ -123,13 +123,21 @@ Mapē `backend/` WSL terminālī:
 DOCUMENT_STORAGE_TEST_URI='mongodb://127.0.0.1:27017/?replicaSet=gasoTest' php artisan test
 ```
 
-Pielāgo URI savam atsevišķajam lokālajam MongoDB. Testi veido nejauši nosauktas īslaicīgas datubāzes un pieņem tikai loopback testa URI. Replica set nepieciešams mantojuma piešķiršanas transakcijas pārbaudei. AI atbildes testos ir imitētas.
+Pielāgo URI savam atsevišķajam lokālajam MongoDB. Testi veido nejauši nosauktas īslaicīgas datubāzes un pieņem tikai loopback testa URI. Replica set nepieciešams mantojuma piešķiršanas un Android reģistrācijas transakciju pārbaudei. AI atbildes testos ir imitētas.
 
 ## Lietotāju konti
 
-Reģistrācija paredzēta tikai prototipa testēšanai un nepārbauda faktisko piederību GASO. Backend normalizē e-pastu un piemēro `AUTH_EMAIL_DOMAIN` un `AUTH_EMAIL_LOCAL_PATTERN`. Parolē vajag vismaz 12 rakstzīmes, un MongoDB glabā Argon2id jaucējvērtību. `email_verified_at` paliek `null`.
+Backend normalizē e-pastu un piemēro `AUTH_EMAIL_DOMAIN` un `AUTH_EMAIL_LOCAL_PATTERN`. Parolē vajag vismaz 12 rakstzīmes, un MongoDB glabā Argon2id jaucējvērtību. `email_verified_at` paliek `null`.
 
-Pēc reģistrācijas vai pieslēgšanās Sanctum izmanto Laravel HttpOnly sesijas sīkdatni un CSRF aizsardzību. Sesijas sīkdatne darbojas pārlūka sesijas laikā, servera pieprasījumu neaktivitātes limits pēc noklusējuma ir 120 minūtes un absolūtais limits ir astoņas stundas. Izrakstīšanās atsauc pašreizējo sesiju. Paroles maiņa un darbība **Atsaukt pārējās sesijas** saglabā šo pārlūka sesiju un atsauc iepriekšējās. Deaktivizēti konti saņem HTTP 401.
+Produkcijas Android reģistrācijai iestati `AUTH_EMAIL_DOMAIN` Railway mainīgajos. Administrators izveido kodu ar šo Laravel komandu izvietotajā backend servisā.
+
+```bash
+php artisan account:create-invite vards.uzvards@example.test
+```
+
+Komanda izvada kodu, kas septiņas dienas der vienai reģistrācijai ar norādīto e-pasta adresi. Kodu nodod adresātam privāti. Android lietotnē izvēlas **Reģistrēties** un ievada šo adresi, kodu un paroli. `POST /api/auth/mobile/register` atgriež HTTP 201 un `{ user, token }` tajā pašā formātā kā mobilā pieslēgšanās. MongoDB Atlas transakcijā tiek izmantots kods un izveidots konts ar ierīces tokenu.
+
+Lokālajā pārlūka režīmā pēc reģistrācijas vai pieslēgšanās Sanctum izmanto Laravel HttpOnly sesijas sīkdatni un CSRF aizsardzību. Sesijas sīkdatne darbojas pārlūka sesijas laikā, servera pieprasījumu neaktivitātes limits pēc noklusējuma ir 120 minūtes un absolūtais limits ir astoņas stundas. Izrakstīšanās atsauc pašreizējo sesiju. Paroles maiņa un darbība **Atsaukt pārējās sesijas** saglabā šo pārlūka sesiju un atsauc iepriekšējās. Deaktivizēti konti saņem HTTP 401.
 
 Sanctum 4.5 un MongoDB Laravel 5.12 saderība pārbaudīta WSL2 ar PHP 8.5. Ierīču tokeni izmanto MongoDB pielāgoto Sanctum modeli. [Laravel Sanctum](https://laravel.com/docs/12.x/sanctum) · [MongoDB Laravel autentifikācija](https://www.mongodb.com/docs/drivers/php/laravel-mongodb/current/integrations/user-authentication/)
 

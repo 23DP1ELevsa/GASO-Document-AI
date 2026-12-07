@@ -25,7 +25,8 @@ final class LocalApiAccess
                 if ((int) $request->header('Content-Length', 0) > 16384 || strlen($request->getContent()) > 16384) {
                     return response()->json(['error' => ['code' => 'input_too_large']], 413)->header('Cache-Control', 'no-store');
                 }
-                if ($request->is('api/auth/mobile/login', 'api/auth/mobile/password') && ! $request->isJson()) {
+                if ($request->is('api/auth/mobile/login', 'api/auth/mobile/register', 'api/auth/mobile/password')
+                    && ! $request->isJson()) {
                     return response()->json(['error' => ['code' => 'invalid_content_type']], 415)->header('Cache-Control', 'no-store');
                 }
             }

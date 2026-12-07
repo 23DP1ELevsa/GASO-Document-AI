@@ -150,6 +150,12 @@ test('registration validates locally, displays a Laravel field error and signs i
       password: unicode,
       password_confirmation: unicode,
     })
+    if (payload.email === 'anna.testina@example.com') {
+      return route.fulfill({
+        status: 422,
+        json: { error: { code: 'validation_failed', fields: { email: 'work_email' } } },
+      })
+    }
     if (++attempts === 1) {
       return route.fulfill({
         status: 422,
@@ -174,7 +180,7 @@ test('registration validates locally, displays a Laravel field error and signs i
   await email(page).fill('anna.testina@example.com')
   await confirmation(page).fill(unicode)
   await submit.click()
-  await expect(email(page)).toHaveAccessibleDescription(/Izmantojiet GASO darba e-pastu/)
+  await expect(email(page)).toHaveAccessibleDescription(/Izmantojiet atļautu darba e-pasta adresi/)
   expect(attempts).toBe(0)
 
   await email(page).fill(employee.email)

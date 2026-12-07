@@ -82,13 +82,19 @@ class OpenAiAnalyzer
             $code = match (true) {
                 $response->status() === 401 => 'upstream_authentication',
                 $response->status() === 429 && $response->json('error.code') === 'insufficient_quota' => 'insufficient_quota',
-                $response->status() === 429 => 'upstream_rate_limit', default => 'upstream_unavailable',
+                $response->status() === 429 => 'upstream_rate_limit',
+                in_array($response->status(), [408, 504], true) => 'timeout',
+                default => 'upstream_unavailable',
             };
             Log::warning('document_ai.upstream_http_failure', [
                 ...$diagnostics, ...OpenAiTransport::transferMetrics($transferStats),
                 'code' => $code, 'http_status' => $response->status(),
             ]);
-            throw new AnalysisFailure($code, $response->status() === 429 ? 429 : 502);
+            throw new AnalysisFailure($code, match ($code) {
+                'timeout' => 504,
+                'insufficient_quota', 'upstream_rate_limit' => 429,
+                default => 502,
+            });
         }
         // Only allowlisted integer accounting metadata reaches logs, including incomplete responses.
         $usage = [];

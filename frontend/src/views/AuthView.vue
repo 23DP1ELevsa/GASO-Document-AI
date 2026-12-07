@@ -19,6 +19,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const registration = computed(() => route.name === 'register')
+const needsInvitation = computed(() => registration.value && mobileApi)
 watch(account, (user) => {
   if (user && route.meta.guest) void router.replace({ name: 'home' })
 })
@@ -26,12 +27,17 @@ const form = reactive({
   firstName: '',
   lastName: '',
   email: '',
+  invitation_code: '',
   password: '',
   password_confirmation: '',
 })
 const formElement = ref(null)
 const errors = ref({})
 const busy = ref(false)
+watch(registration, () => {
+  form.invitation_code = ''
+  errors.value = {}
+})
 
 const passwordLength = computed(() => characterCount(form.password))
 const validPasswordLength = computed(
@@ -72,8 +78,9 @@ function validate(emailInput) {
   else if (characterCount(email) > 254) invalid.email = [tooLong(254)]
   else if (emailInput.validity.typeMismatch)
     invalid.email = ['Ievadiet derīgu darba e-pasta adresi.']
-  else if (registration.value && !email.endsWith('@gaso.lv')) {
-    invalid.email = ['Izmantojiet GASO darba e-pastu ar domēnu @gaso.lv.']
+
+  if (needsInvitation.value && !phpTrim(form.invitation_code)) {
+    invalid.invitation_code = [required]
   }
 
   if (!phpTrim(form.password)) invalid.password = [required]
@@ -145,7 +152,7 @@ onUnmounted(() => {
       :title="registration ? 'Izveidojiet kontu' : 'Laipni lūdzam!'"
       :description="
         registration
-          ? 'Reģistrējieties ar savu GASO darba e-pastu.'
+          ? 'Reģistrējieties ar savu darba e-pastu.'
           : 'Pieslēdzieties savai dokumentu darba videi.'
       "
     />
@@ -185,15 +192,27 @@ onUnmounted(() => {
         label="Darba e-pasts"
         type="email"
         icon="mail"
-        placeholder="vards.uzvards@gaso.lv"
         autocomplete="username"
         inputmode="email"
         autocapitalize="none"
         spellcheck="false"
         enterkeyhint="next"
-        :description="registration ? 'Izmantojiet darba e-pastu ar domēnu @gaso.lv.' : ''"
         :errors="errors.email"
         @update:model-value="clearError('email')"
+      />
+
+      <AuthField
+        v-if="needsInvitation"
+        v-model="form.invitation_code"
+        name="invitation_code"
+        label="Uzaicinājuma kods"
+        icon="lock"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        enterkeyhint="next"
+        :errors="errors.invitation_code"
+        @update:model-value="clearError('invitation_code')"
       />
 
       <div class="auth-password">
@@ -252,7 +271,7 @@ onUnmounted(() => {
       </button>
     </form>
 
-    <p v-if="!mobileApi" class="auth-switch">
+    <p class="auth-switch">
       <span>{{ registration ? 'Jums jau ir konts?' : 'Vēl nav konta?' }}</span>
       <RouterLink :to="{ name: registration ? 'login' : 'register' }">
         {{ registration ? 'Pieslēgties' : 'Reģistrēties' }}

@@ -289,7 +289,7 @@ test.describe('recognition failure', () => {
     await page.getByRole('checkbox', { name: /Piekrītu šī dokumenta/ }).check()
     await page.getByRole('button', { name: 'Analizēt dokumentu', exact: true }).click()
     await expect(
-      page.getByRole('alert').filter({ hasText: 'Neizdevās atpazīt dokumentu. Mēģiniet vēlreiz.' }),
+      page.getByRole('alert').filter({ hasText: 'AI atpazīšana ir izslēgta.' }),
     ).toBeVisible()
     await editField(page, 'Saņēmējs', 'Manuāli pārbaudīta persona')
     await editField(page, 'Kopējā summa', '125,50')

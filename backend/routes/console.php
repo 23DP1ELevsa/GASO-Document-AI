@@ -1,5 +1,6 @@
 <?php
 
+use App\Accounts\AccountInvitations;
 use App\Accounts\AccountRegistration;
 use App\DocumentStorage\IncompleteUploads;
 use App\DocumentStorage\LegacyAssignment;
@@ -74,7 +75,27 @@ Artisan::command('account:create-tester {email} {firstName} {lastName}', functio
     $this->info('Tester account created.');
 
     return 0;
-})->purpose('Provision a synthetic pilot account without opening public registration');
+})->purpose('Provision a synthetic pilot account directly');
+
+Artisan::command('account:create-invite {email}', function (AccountInvitations $invitations) {
+    $email = AccountController::normalizeEmail($this->argument('email'));
+    $validator = Validator::make(['email' => $email], ['email' => AccountRegistration::emailRules()]);
+    if ($validator->fails()) {
+        $this->error($validator->errors()->first('email'));
+
+        return 1;
+    }
+
+    if (User::where('email', $email)->exists()) {
+        $this->error('An account already exists for this email.');
+
+        return 1;
+    }
+
+    $this->line($invitations->create($email));
+
+    return 0;
+})->purpose('Create a single-use Android registration code for a work email, valid for seven days');
 
 Artisan::command('account:revoke-tester {email} {--disable : Also disable future sign-ins}', function () {
     if (! app()->isProduction()) {

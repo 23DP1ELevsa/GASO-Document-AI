@@ -38,7 +38,7 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(5)->by('email:'.hash('sha256', is_string($email) ? $email : '')),
             ];
         });
-        RateLimiter::for('account-register', fn ($request) => Limit::perMinute(10)->by($request->ip()));
+        RateLimiter::for('account-register', fn ($request) => Limit::perMinute(10)->by($this->clientIp($request)));
         RateLimiter::for('account-password', fn ($request) => Limit::perMinute(5)->by($request->user()->getAuthIdentifier()));
     }
 

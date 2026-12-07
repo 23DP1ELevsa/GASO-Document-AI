@@ -13,7 +13,10 @@ export function apiRequest(path, options, fetcher = globalThis.fetch) {
     redirect: 'error',
     headers: {
       ...options.headers,
-      ...(token && path !== '/api/auth/mobile/login' && { Authorization: 'Bearer ' + token }),
+      ...(token &&
+        !['/api/auth/mobile/login', '/api/auth/mobile/register'].includes(path) && {
+          Authorization: 'Bearer ' + token,
+        }),
     },
   })
 }

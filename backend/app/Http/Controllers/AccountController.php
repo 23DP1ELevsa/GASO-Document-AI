@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Accounts\AccountInvitations;
 use App\Accounts\AccountRegistration;
 use App\Accounts\AccountSessions;
 use App\DocumentStorage\DocumentStorage;
@@ -27,7 +28,7 @@ final class AccountController extends Controller
         return is_string($value) ? strtolower(trim($value)) : $value;
     }
 
-    public function register(Request $request, AccountRegistration $registration)
+    public function register(Request $request, AccountRegistration $registration, AccountInvitations $invitations)
     {
         $request->merge(['email' => self::normalizeEmail($request->input('email'))]);
         foreach (['firstName', 'lastName'] as $field) {
@@ -35,14 +36,41 @@ final class AccountController extends Controller
                 $request->merge([$field => trim($request->input($field))]);
             }
         }
-        $values = $request->validate(AccountRegistration::rules(), $this->messages());
+        $mobile = $request->routeIs('account.mobile.register');
+        $rules = AccountRegistration::rules();
+        if ($mobile) {
+            $rules['invitation_code'] = ['bail', 'required', 'string', 'size:'.AccountInvitations::CODE_LENGTH, 'regex:/^[0-9a-fA-F]+$/D'];
+        }
+        $values = $request->validate($rules, $this->messages());
         try {
+            if ($mobile) {
+                $connection = (new User)->getConnection();
+                $session = $connection->transaction(function () use ($registration, $invitations, $values) {
+                    if (! $invitations->redeem($values['email'], $values['invitation_code'])) {
+                        return null;
+                    }
+
+                    // The invitation, user and bearer token commit together.
+                    return $this->mobileSession($registration->create($values, signedIn: true), 201);
+                }, 3);
+
+                if ($session === null) {
+                    $this->rejectField('invitation_invalid', 'invitation_code', 'Uzaicinājuma kods nav derīgs.');
+                }
+
+                return $session;
+            }
+
             $user = $registration->create($values);
         } catch (BulkWriteException $error) {
             if ($error->getCode() !== 11000) {
                 throw $error;
             }
             $this->rejectField('email_taken', 'email', 'Šī darba e-pasta adrese jau ir reģistrēta.');
+        } finally {
+            if (isset($connection) && $connection->transactionLevel() > 0) {
+                $connection->rollBack();
+            }
         }
         $this->sessions->start($request, $user);
 
@@ -145,12 +173,12 @@ final class AccountController extends Controller
         return response()->noContent();
     }
 
-    private function mobileSession(User $user)
+    private function mobileSession(User $user, int $status = 200)
     {
         return response()->json([
             'user' => $this->profile($user),
             'token' => $user->issueDeviceToken('Android')->plainTextToken,
-        ]);
+        ], $status);
     }
 
     private function profile(User $user): array
@@ -175,6 +203,8 @@ final class AccountController extends Controller
             'email.email' => 'Ievadiet derīgu darba e-pasta adresi.',
             'password.min' => 'Parolei jābūt vismaz 12 rakstzīmes garai.',
             'password.confirmed' => 'Paroles nesakrīt.',
+            'invitation_code.size' => 'Uzaicinājuma kods nav derīgs.',
+            'invitation_code.regex' => 'Uzaicinājuma kods nav derīgs.',
         ];
     }
 }

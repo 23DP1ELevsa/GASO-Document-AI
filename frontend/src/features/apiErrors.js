@@ -13,7 +13,8 @@ const credentials = 'Nepareiza e-pasta adrese vai parole.'
 const fields = {
   required: 'Aizpildiet šo lauku.',
   invalid_email: 'Lūdzu, ievadiet derīgu e-pasta adresi.',
-  work_email: 'Izmantojiet GASO darba e-pastu.',
+  work_email: 'Izmantojiet atļautu darba e-pasta adresi.',
+  invitation_invalid: 'Uzaicinājuma kods nav derīgs. Pārbaudiet kodu un darba e-pasta adresi.',
   email_taken: 'Konts ar šo e-pasta adresi jau pastāv.',
   credentials_invalid: credentials,
   password_weak: 'Parole neatbilst drošības prasībām.',
@@ -51,7 +52,14 @@ const contexts = {
     source_changed: 'Dokuments atpazīšanas laikā mainījās. Mēģiniet vēlreiz.',
     duplicate_request: 'Šis dokuments nesen jau nosūtīts. Uzgaidiet un mēģiniet vēlreiz.',
     busy: 'Dokumenta atpazīšana jau notiek.',
-    upstream_rate_limit: 'Atpazīšanas pakalpojums ir noslogots. Mēģiniet vēlāk.',
+    ai_disabled: 'AI atpazīšana ir izslēgta. Varat aizpildīt datus manuāli.',
+    not_configured: 'AI atpazīšana nav konfigurēta. Sazinieties ar administratoru.',
+    upstream_authentication: 'OpenAI noraidīja API atslēgu. Sazinieties ar administratoru.',
+    insufficient_quota:
+      'OpenAI kontam nepietiek kredīta vai ir sasniegts tēriņu limits. Sazinieties ar administratoru.',
+    upstream_rate_limit: 'Pārsniegts OpenAI pieprasījumu limits. Uzgaidiet un mēģiniet vēlreiz.',
+    test_limit: 'Sasniegts lietotnes AI atpazīšanas limits. Sazinieties ar administratoru.',
+    timeout: 'AI atpazīšana neatbildēja laikus. Mēģiniet vēlreiz.',
   },
   pdf: { default: 'Neizdevās izveidot PDF. Mēģiniet vēlreiz.' },
   scan: { default: 'Darbību neizdevās pabeigt. Mēģiniet vēlreiz.' },
@@ -97,6 +105,7 @@ export function authFailure(payload, status, action) {
   const fieldCodes = payload?.error?.fields
   for (const field of [
     'email',
+    'invitation_code',
     'password',
     'password_confirmation',
     'firstName',

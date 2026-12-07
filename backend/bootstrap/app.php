@@ -15,6 +15,7 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Middleware\ValidatePostSize;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ClosureValidationRule;
 use Illuminate\Validation\ValidationException;
 use MongoDB\Driver\Exception\CommandException;
 use MongoDB\Exception\Exception;
@@ -81,7 +82,8 @@ return Application::configure(basePath: dirname(__DIR__))
                         $rule === 'Email' => 'invalid_email',
                         $rule === 'Confirmed' => 'confirmed',
                         $rule === 'Min' && $field === 'password' => 'password_weak',
-                        $field === 'email' && $rule === null => 'work_email',
+                        $field === 'invitation_code' => 'invitation_invalid',
+                        $field === 'email' && ($rule === ClosureValidationRule::class || $rule === null) => 'work_email',
                         default => 'invalid_value',
                     };
                 }

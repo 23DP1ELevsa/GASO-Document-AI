@@ -114,7 +114,8 @@ class DocumentAnalysisTest extends TestCase
     public static function upstreamErrors(): array
     {
         return [[401, 'invalid_api_key', 'upstream_authentication', 502], [429, 'rate_limit', 'upstream_rate_limit', 429],
-            [429, 'insufficient_quota', 'insufficient_quota', 429], [500, 'internal', 'upstream_unavailable', 502]];
+            [429, 'insufficient_quota', 'insufficient_quota', 429], [500, 'internal', 'upstream_unavailable', 502],
+            [408, 'timeout', 'timeout', 504], [504, 'timeout', 'timeout', 504]];
     }
 
     #[DataProvider('upstreamErrors')]

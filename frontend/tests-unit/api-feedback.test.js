@@ -53,11 +53,33 @@ test('machine codes override HTTP status and legacy or malformed responses never
   assert.match(authFailure(null, 429, 'login').message, /Pārāk daudz/)
   assert.match(errorMessage('network', 'auth'), /sazināties ar serveri/)
   assert.match(errorMessage('timeout', 'auth'), /neatbildēja laikus/)
-  assert.match(errorMessage('upstream_authentication', 'recognition'), /atpazīt dokumentu/)
   assert.deepEqual(
     authFailure({ errors: { email: ['MongoDB SECRET'], trace: ['SECRET'] } }, 422, 'login').fields,
     { email: ['Pārbaudiet ievadīto vērtību.'] },
   )
+})
+
+test('registration maps rejected invitations to the invitation field', () => {
+  const failure = authFailure(
+    { error: { code: 'invitation_invalid', fields: { invitation_code: 'invitation_invalid' } } },
+    422,
+    'register',
+  )
+  assert.match(failure.fields.invitation_code[0], /Uzaicinājuma kods nav derīgs/)
+})
+
+test('recognition explains configuration, quota, rate limits and timeouts in Latvian', () => {
+  for (const [code, message] of [
+    ['ai_disabled', /ir izslēgta/],
+    ['not_configured', /nav konfigurēta/],
+    ['upstream_authentication', /noraidīja API atslēgu/],
+    ['insufficient_quota', /nepietiek kredīta/],
+    ['upstream_rate_limit', /OpenAI pieprasījumu limits/],
+    ['test_limit', /lietotnes AI atpazīšanas limits/],
+    ['timeout', /AI atpazīšana neatbildēja laikus/],
+  ]) {
+    assert.match(errorMessage(code, 'recognition'), message)
+  }
 })
 
 test('notification queue handles four tones, repeated actions, expiry and sticky errors', (context) => {

@@ -9,6 +9,7 @@ use App\Http\Middleware\DocumentStorageAccess;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth/mobile')->name('account.mobile.')->controller(AccountController::class)->group(function () {
+    Route::post('register', 'register')->middleware('throttle:account-register')->name('register');
     Route::post('login', 'login')->middleware('throttle:account-login')->name('login');
     Route::middleware(['auth:sanctum', ActiveAccount::class])->group(function () {
         Route::get('me', 'me')->name('me');

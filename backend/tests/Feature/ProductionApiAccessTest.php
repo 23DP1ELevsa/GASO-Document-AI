@@ -43,7 +43,7 @@ class ProductionApiAccessTest extends TestCase
         ])->assertForbidden();
     }
 
-    public function test_preflight_supports_bearer_and_gridfs_and_public_registration_is_blocked(): void
+    public function test_preflight_supports_mobile_registration_and_gridfs_while_browser_registration_is_blocked(): void
     {
         $origin = config('api_access.origin');
         $this->options(self::API.'/api/storage/v1/assets/check', [], [
@@ -54,9 +54,19 @@ class ProductionApiAccessTest extends TestCase
             ->assertHeaderMissing('Access-Control-Allow-Credentials');
         $this->postJson(self::API.'/api/auth/register')->assertForbidden();
         $this->getJson(self::API.'/api/auth/csrf-cookie')->assertForbidden();
-        $this->postJson(self::API.'/api/auth/mobile/register')->assertNotFound();
-        $this->post(self::API.'/api/auth/mobile/login', ['email' => 'a.b@example.test'])
-            ->assertUnsupportedMediaType();
+        $register = self::API.'/api/auth/mobile/register';
+        $this->options($register, [], [
+            'Origin' => $origin,
+            'Access-Control-Request-Method' => 'POST',
+            'Access-Control-Request-Headers' => 'content-type',
+        ])->assertNoContent()->assertHeader('Access-Control-Allow-Origin', $origin);
+        $this->postJson($register, [], ['Origin' => $origin])
+            ->assertUnprocessable()->assertJsonPath('error.fields.invitation_code', 'required');
+        $this->postJson($register, [], ['Origin' => 'https://unrelated.example'])->assertForbidden();
+        foreach (['login', 'register'] as $action) {
+            $this->post(self::API.'/api/auth/mobile/'.$action, ['email' => 'a.b@example.test'])
+                ->assertUnsupportedMediaType();
+        }
     }
 
     public function test_readiness_sanitizes_mongodb_failure(): void
