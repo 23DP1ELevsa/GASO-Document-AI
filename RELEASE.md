@@ -2,11 +2,11 @@
 
 Pirmais laidiens ar iebūvētu atjaunināšanu ir **0.1.1**, `versionCode 2` un `applicationId lv.gaso.documentai.prototype`. Versijas nosaka [Android build.gradle](frontend/android/app/build.gradle). Produkcijas APK izmanto `https://gaso-api-production.up.railway.app` un līdzi iekļautos tīmekļa un OCR resursus.
 
-Visiem laidieniem izmanto esošo `gaso-release.jks` atslēgu un tās aliasu. `release-manifest.mjs` pārbauda APK parakstu pret publisko sertifikāta SHA-256 nospiedumu no esošā parakstītā 0.1.0 APK. Android saglabā lokālos dokumentus, iestatījumus un derīgo sesiju, instalējot jaunāku versiju virs esošās lietotnes ar to pašu pakotnes ID un parakstu.
+No 0.1.1 laidienus paraksta ar pastāvīgo PKCS#12 atslēgu `gaso-release-v2.p12`. `release-manifest.mjs` pārbauda APK digitālo parakstu un salīdzina parakstītāja sertifikāta SHA-256 nospiedumu ar šīs atslēgas publiskā sertifikāta nospiedumu `5d45f49d86909bf263630d8e23520ffc78a77689731c7ac86018059afe9a9f5c`. Android saglabā lokālos dokumentus, iestatījumus un derīgo sesiju, instalējot jaunāku versiju virs esošās lietotnes ar to pašu pakotnes ID un parakstu.
 
 ## Pirmā 0.1.1 APK būvēšana lokāli
 
-Vajadzīgs Node.js 22.13 vai jaunāks, JDK 21, Android SDK Platform 36, Build Tools 36.0.0 un esošā parakstīšanas atslēga. PowerShell terminālī projekta saknē iestati savus SDK un JDK ceļus. Norādi ceļu līdz esošajam `gaso-release.jks` failam un tā aliasu vides mainīgajos `GASO_RELEASE_KEYSTORE` un `GASO_RELEASE_ALIAS`. `apksigner` pieprasīs paroles interaktīvi.
+Vajadzīgs Node.js 22.13 vai jaunāks, JDK 21, Android SDK Platform 36, Build Tools 36.0.0 un parakstīšanas atslēga `gaso-release-v2.p12`. Glabā atslēgu un paroles ārpus repozitorija. PowerShell terminālī projekta saknē iestati savus SDK un JDK ceļus. Vides mainīgajos `GASO_RELEASE_KEYSTORE` un `GASO_RELEASE_ALIAS` norādi ceļu līdz `gaso-release-v2.p12` un atslēgas aliasu. Ja `apksigner` pieprasa gan glabātuves, gan privātās atslēgas paroli, ievadi vienu un to pašu paroli.
 
 ```powershell
 $env:VITE_API_BASE_URL = 'https://gaso-api-production.up.railway.app'
@@ -21,7 +21,7 @@ Pop-Location
 $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
 New-Item -ItemType Directory -Force .cache/android-release | Out-Null
 & "$tools/zipalign.exe" -P 16 -f 4 frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk .cache/android-release/aligned.apk
-& "$tools/apksigner.bat" sign --ks $env:GASO_RELEASE_KEYSTORE --ks-key-alias $env:GASO_RELEASE_ALIAS --out .cache/android-release/gaso-document-ai.apk .cache/android-release/aligned.apk
+& "$tools/apksigner.bat" sign --ks $env:GASO_RELEASE_KEYSTORE --ks-type PKCS12 --ks-key-alias $env:GASO_RELEASE_ALIAS --out .cache/android-release/gaso-document-ai.apk .cache/android-release/aligned.apk
 'Patstāvīga reģistrācija un lietotnes atjauninājumi.' | Set-Content -Encoding utf8 .cache/android-release/changelog.txt
 node frontend/scripts/release-manifest.mjs prepare .cache/android-release/gaso-document-ai.apk .cache/android-release .cache/android-release/changelog.txt
 node frontend/scripts/release-manifest.mjs verify .cache/android-release/gaso-document-ai.apk .cache/android-release/update.json
@@ -31,14 +31,14 @@ Skripts iegūst faktisko versiju un pakotnes ID no APK, pārbauda parakstu un l�
 
 ## GitHub Actions Secrets
 
-Repozitorijā atver **Settings → Secrets and variables → Actions → New repository secret** un saglabā šādas vērtības.
+Repozitorijā atver **Settings → Secrets and variables → Actions** un atjaunini esošos noslēpumus ar jaunās atslēgas vērtībām.
 
 | Secret | Vērtība |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Esošais `gaso-release.jks` Base64 formātā |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore parole |
-| `ANDROID_KEY_ALIAS` | Esošās parakstīšanas atslēgas aliass |
-| `ANDROID_KEY_PASSWORD` | Atslēgas parole |
+| `ANDROID_KEYSTORE_BASE64` | `gaso-release-v2.p12` Base64 formātā |
+| `ANDROID_KEYSTORE_PASSWORD` | PKCS#12 glabātuves parole |
+| `ANDROID_KEY_ALIAS` | Jaunās parakstīšanas atslēgas aliass |
+| `ANDROID_KEY_PASSWORD` | Tā pati parole, kas `ANDROID_KEYSTORE_PASSWORD` |
 
 Ja lieto autentificētu GitHub CLI, Base64 vērtību vari ievadīt tieši no faila, neizdrukājot to terminālī.
 
@@ -54,7 +54,7 @@ Ja lieto autentificētu GitHub CLI, Base64 vērtību vari ievadīt tieši no fai
 3. Pēc atsevišķa apstiprinājuma palaid workflow no noklusējuma zara ar to pašu izmaiņu aprakstu un ieslēdz `publish`. Tas izveido laidiena melnrakstu un publicē `v0.1.1` kā **Latest** pēc abu failu pārbaudes un augšupielādes.
 4. Pārbaudi, ka `v0.1.1` ir stabils laidiens un abi pielikumi lejupielādējami. Cloudflare landing iestatījumā `APK_URL` izmanto [pastāvīgo APK saiti](https://github.com/23DP1ELevsa/GASO-Document-AI/releases/latest/download/gaso-document-ai.apk).
 
-Ja publicē GitHub saskarnē, izveido laidiena melnrakstu uz pārbaudītā commita ar tagu `v0.1.1`, pievieno `gaso-document-ai.apk` un `update.json` un iestati `Latest` pēc abu failu pārbaudes. Ierīcēs ar 0.1.0 pirmo laidienu instalē no landing saites virs esošās lietotnes.
+Ja publicē GitHub saskarnē, izveido laidiena melnrakstu uz pārbaudītā commita ar tagu `v0.1.1`, pievieno `gaso-document-ai.apk` un `update.json` un iestati `Latest` pēc abu failu pārbaudes. Ierīcēs ar pilotversiju, kas parakstīta ar citu sertifikātu, 0.1.1 jāinstalē no jauna. Pirms pilotversijas atinstalēšanas izveido lokālo dokumentu rezerves kopiju.
 
 ## Nākamie atjauninājumi
 

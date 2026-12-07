@@ -158,6 +158,8 @@ Produkcijas lietotne fonā pārbauda jaunāko stabilo GitHub laidienu palaišana
 
 Lietotne atliek paziņojumu līdz darba pabeigšanai. Poga **Vēlāk** atliek automātisko paziņojumu par konkrēto versiju. Android pārbauda lejupielādētā APK atbilstību pirms sistēmas instalēšanas loga atvēršanas. Lietotājs apstiprina instalēšanu, un atjauninājums saglabā lietotnes datus.
 
+Publiskos Android laidienus no 0.1.1 paraksta ar pastāvīgo PKCS#12 atslēgu `gaso-release-v2.p12`. Ierīcēs ar citādi parakstītu pilotversiju vajadzīga jauna instalācija. Pirms pārejas saglabā lokālo dokumentu rezerves kopiju.
+
 [Būvējuma, parakstīšanas un publicēšanas instrukcija](RELEASE.md)
 
 ## Darbība un datu modelis

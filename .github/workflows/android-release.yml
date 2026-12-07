@@ -96,12 +96,13 @@ jobs:
           : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           umask 077
           work="$(mktemp -d "$RUNNER_TEMP/gaso-signing.XXXXXX")"
-          trap 'rm -f -- "$work/gaso-release.jks" "$work/aligned.apk"; rmdir -- "$work"' EXIT
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/gaso-release.jks"
+          trap 'rm -f -- "$work/gaso-release-v2.p12" "$work/aligned.apk"; rmdir -- "$work"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/gaso-release-v2.p12"
           unset ANDROID_KEYSTORE_BASE64
           mkdir -p dist
           "$ANDROID_BUILD_TOOLS/zipalign" -P 16 -f 4 frontend/android/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$work/gaso-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$work/gaso-release-v2.p12" --ks-type PKCS12 \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out dist/gaso-document-ai.apk "$work/aligned.apk"
       - name: Generate and verify release assets

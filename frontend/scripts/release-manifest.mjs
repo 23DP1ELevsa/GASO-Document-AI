@@ -7,8 +7,8 @@ import { basename, join, resolve } from 'node:path'
 const apkName = 'gaso-document-ai.apk'
 const appId = 'lv.gaso.documentai.prototype'
 const releaseBase = 'https://github.com/23DP1ELevsa/GASO-Document-AI/releases/download/'
-// Public certificate fingerprint from the existing signed 0.1.0 APK.
-const signingCertificate = 'bb592873c9a8ad6eab206de846d7369ae5c9b56e36aac0dce5e9089d425e91bb'
+// Public certificate fingerprint for the gaso-release-v2.p12 signing key.
+const signingCertificate = '5d45f49d86909bf263630d8e23520ffc78a77689731c7ac86018059afe9a9f5c'
 const version = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const maxSize = 512 * 1024 * 1024
 
@@ -66,7 +66,7 @@ async function inspect(apk, changelog) {
     ...signature.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]+)\s*$/gm),
   ]
   if (digests.length !== 1 || digests[0][1] !== signingCertificate) {
-    throw new Error('APK must use the existing GASO Document AI signing certificate.')
+    throw new Error('APK must use the GASO Document AI release signing certificate.')
   }
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(apk)) hash.update(chunk)
