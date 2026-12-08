@@ -11,10 +11,6 @@ on:
         description: Publish to GitHub Releases
         type: boolean
         default: false
-      diagnostics:
-        description: Build isolated PDF diagnostic APK (disable publish)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -29,7 +25,6 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !inputs.diagnostics }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -126,7 +121,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: ${{ inputs.publish && !inputs.diagnostics }}
+    if: inputs.publish
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -181,60 +176,3 @@ jobs:
             --title "GASO Document AI $tag" --notes-file "$RUNNER_TEMP/gaso-release-notes.txt" \
             -- "$tag" dist/gaso-document-ai.apk dist/update.json
           gh release edit --repo "$GITHUB_REPOSITORY" --draft=false --latest -- "$tag"
-
-  diagnostics:
-    if: inputs.diagnostics
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      VITE_API_BASE_URL: https://gaso-api-production.up.railway.app
-      GASO_PDF_DIAGNOSTICS: '1'
-    steps:
-      - name: Reject diagnostic publication
-        if: inputs.publish
-        run: |
-          echo 'Disable publish when building a diagnostic APK.' >&2
-          exit 1
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-          accept-android-sdk-licenses: 'true'
-          log-accepted-android-sdk-licenses: 'false'
-      - name: Install dependencies and prepare diagnostic assets
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run test:unit
-          npm run android:sync:production
-      - name: Assemble diagnostic APK
-        working-directory: frontend/android
-        run: bash gradlew --no-daemon :app:assemblePdfDiagnostic --console=plain
-      - name: Verify isolated diagnostic package
-        run: |
-          set -euo pipefail
-          apk=frontend/android/app/build/outputs/apk/pdfDiagnostic/app-pdfDiagnostic.apk
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/apksigner" verify "$apk"
-          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/pdf-diag-badging.txt"
-          grep -F "package: name='lv.gaso.documentai.prototype.pdfdiag'" "$RUNNER_TEMP/pdf-diag-badging.txt"
-          grep -F 'application-debuggable' "$RUNNER_TEMP/pdf-diag-badging.txt"
-          mkdir -p dist
-          cp "$apk" dist/gaso-document-ai-pdfdiag.apk
-      - uses: actions/upload-artifact@v6
-        with:
-          name: gaso-document-ai-pdfdiag
-          path: dist/gaso-document-ai-pdfdiag.apk
-          if-no-files-found: error
-          retention-days: 7
