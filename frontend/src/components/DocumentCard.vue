@@ -27,7 +27,7 @@ defineEmits(['open', 'remove'])
           ><span class="status-chip" :class="{ 'status-success': item.confirmed }">{{
             item.confirmed ? 'Apstiprināts' : 'Jāpārbauda dati'
           }}</span
-          ><span v-if="item.exported" class="status-chip status-success">PDF sagatavots</span></span
+          ><span v-if="item.pdfReady" class="status-chip status-success">PDF sagatavots</span></span
         ><small v-if="!compact && item.memberships.length"
           >Komplektā · {{ item.memberships.map((entry) => entry.name).join(', ') }}</small
         ><small>{{

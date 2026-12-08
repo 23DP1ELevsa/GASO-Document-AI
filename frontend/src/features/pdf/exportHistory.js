@@ -32,13 +32,14 @@ function readRecords(store, ids, read) {
   }
 }
 
-function commitExports(source, entries, pendingId) {
+function commitPdfMetadata(source, entries, { pendingId, generationRevision } = {}) {
   const { kind, id } = source
   const collection = kind === 'collections'
   const rootName = collection ? 'collections' : 'drafts'
   const recordsName = collection ? 'savedDocuments' : 'pages'
+  const generation = generationRevision !== undefined
   return transaction(
-    [rootName, recordsName, 'accountMeta', SYNC_STORE],
+    [rootName, recordsName, SYNC_STORE, ...(pendingId ? ['accountMeta'] : [])],
     'readwrite',
     (tx, result, fail) => {
       const rootStore = tx.objectStore(rootName)
@@ -46,16 +47,21 @@ function commitExports(source, entries, pendingId) {
       const changed = () => fail(new PdfError('sourceChanged'))
       rootStore.get(id).onsuccess = ({ target }) => {
         const root = target.result
-        if (!root) return changed()
+        if (!root || (generation && root.revision !== generationRevision)) return changed()
         const commit = () => {
-          const previous = (collection ? root.pdfExports : root.workflow?.exports) || []
+          const previous =
+            (generation
+              ? root.pdfGenerations
+              : collection
+                ? root.pdfExports
+                : root.workflow?.exports) || []
           const updates = entries.filter(
             (entry) =>
               !previous.some(
                 (existing) =>
                   existing.documentId === entry.documentId &&
                   existing.signature === entry.signature &&
-                  existing.downloadedAt >= entry.downloadedAt,
+                  (generation || existing.downloadedAt >= entry.downloadedAt),
               ),
           )
           if (pendingId) tx.objectStore('accountMeta').delete(pendingKey(pendingId))
@@ -66,9 +72,11 @@ function commitExports(source, entries, pendingId) {
           exports.push(...updates)
           const saved = {
             ...root,
-            ...(collection
-              ? { pdfExports: exports }
-              : { workflow: navigationState({ ...root.workflow, exports }) }),
+            ...(generation
+              ? { pdfGenerations: exports }
+              : collection
+                ? { pdfExports: exports }
+                : { workflow: navigationState({ ...root.workflow, exports }) }),
             revision: root.revision + 1,
             updatedAt: Date.now(),
           }
@@ -77,8 +85,7 @@ function commitExports(source, entries, pendingId) {
           result({ saved, previousRevision: root.revision })
         }
 
-        // Re-read the exported version inside the write transaction. A newer revision
-        // can contain unrelated changes, including another document's PDF export.
+        // Check the source within the write transaction before recording PDF metadata.
         if (collection) {
           const ids = entries.map((entry) => entry.documentId)
           if (ids.some((documentId) => !root.documentIds.includes(documentId))) return changed()
@@ -117,10 +124,18 @@ export async function recordPdfExport(source, outcome, pendingId) {
     )
     .filter(Boolean)
   if (!entries.length) return
-  const { saved, previousRevision } = await commitExports(source, entries, pendingId)
+  return persistPdfMetadata(source, entries, { pendingId })
+}
+
+export function recordPdfGeneration(source, generationRevision) {
+  return persistPdfMetadata(source, source.documents, { generationRevision })
+}
+
+async function persistPdfMetadata(source, entries, options) {
+  const { saved, previousRevision } = await commitPdfMetadata(source, entries, options)
   if (saved.revision !== previousRevision) {
     storageEvents.dispatchEvent(
-      new CustomEvent('pdf-export', {
+      new CustomEvent('pdf-metadata', {
         detail: { kind: source.kind, saved, previousRevision },
       }),
     )

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'
 import {
   asSingleDocument,
   currentExports,
-  draftIsDownloaded,
   navigationState,
 } from '../src/features/documents/workflow.js'
 import { editValue, confirmDocument, updateDocument } from '../src/features/documents/model.js'
 import { exportSignature, pdfOptions, scannedPageLayout } from '../src/features/pdf/model.js'
+import {
+  currentPdfGenerations,
+  migratePdfGenerations,
+} from '../src/features/pdf/generationState.js'
 
 function session() {
   return asSingleDocument({
@@ -35,7 +38,7 @@ test('an explicitly cleared suggestion remains distinct from an untouched field 
   assert.deepEqual(draft.documents[0].editedFields, ['sender'])
 })
 
-test('download history survives step navigation and is invalidated by changed values or image content', () => {
+test('legacy history migrates once and PDF generation is valid only for matching content', () => {
   let draft = session()
   const id = draft.documents[0].id
   draft = confirmDocument(draft, id)
@@ -47,14 +50,22 @@ test('download history survives step navigation and is invalidated by changed va
   }
   draft.workflow = navigationState({ step: 4, documentId: id, exports: [entry] })
   assert.deepEqual(currentExports(draft), [entry])
-  assert.equal(draftIsDownloaded({ ...draft, pageIds: ['one'] }), true)
-  assert.deepEqual(navigationState({ ...draft.workflow, step: 2 }).exports, [entry])
-  assert.deepEqual(currentExports(editValue(draft, id, 'sender', 'Changed sender')), [])
+  assert.deepEqual(currentPdfGenerations(draft), [])
+  draft = migratePdfGenerations(draft, false)
+  const generation = { documentId: id, signature: entry.signature }
+  assert.deepEqual(currentPdfGenerations(draft), [generation])
   assert.deepEqual(
-    currentExports({ ...draft, pages: [{ ...draft.pages[0], contentRevision: 2 }] }),
+    migratePdfGenerations({ ...draft, pdfGenerations: [] }, false).pdfGenerations,
     [],
   )
-  assert.equal(draftIsDownloaded({ ...draft, pageIds: ['one', 'unassigned'] }), false)
+  assert.deepEqual(navigationState({ ...draft.workflow, step: 2 }).exports, [entry])
+  assert.deepEqual(currentExports(editValue(draft, id, 'sender', 'Changed sender')), [])
+  assert.deepEqual(currentPdfGenerations(editValue(draft, id, 'sender', 'Changed sender')), [])
+  assert.deepEqual(
+    currentPdfGenerations({ ...draft, pages: [{ ...draft.pages[0], contentRevision: 2 }] }),
+    [],
+  )
+  assert.deepEqual(draft.workflow.exports, [entry])
 })
 
 test('Letter export uses real Letter dimensions in both orientations without distorting a scan', () => {

@@ -1,5 +1,6 @@
 import { newId } from '../scanning/id.js'
 import { migrateGrouping } from '../documents/model.js'
+import { migratePdfGenerations } from '../pdf/generationState.js'
 import {
   DATA_STORES,
   transaction,
@@ -264,7 +265,7 @@ export async function putRestored(kind, remote, hydrated, previous) {
           if (deleted) roots.delete(id)
           else {
             const metadata = {
-              ...hydrated.metadata,
+              ...migratePdfGenerations(hydrated.metadata, kind === 'collections'),
               revision: Math.max(hydrated.metadata.revision, (current?.revision || 0) + 1),
             }
             if (kind === 'sessions') {

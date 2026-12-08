@@ -2,6 +2,7 @@ import { DATA_STORES, transaction } from '../scanning/draftRepository.js'
 import { SYNC_STORE, storageEvents } from './queue.js'
 import { StorageError } from './client.js'
 import { accountScope } from '../auth/scope.js'
+import { migratePdfGenerations } from '../pdf/generationState.js'
 
 const signature = 'GASOBK1\n'
 
@@ -77,7 +78,16 @@ export async function restoreBackup(file) {
       tx.objectStore(store).count().onsuccess = ({ target }) => {
         if (target.result) return fail(new StorageError('backup_requires_empty'))
         if (--remaining) return
-        for (const name of DATA_STORES) for (const row of data[name]) tx.objectStore(name).add(row)
+        for (const name of DATA_STORES) {
+          const store = tx.objectStore(name)
+          for (const row of data[name]) {
+            store.add(
+              name === 'drafts' || name === 'collections'
+                ? migratePdfGenerations(row, name === 'collections')
+                : row,
+            )
+          }
+        }
       }
     }
   })

@@ -10,7 +10,7 @@ import { readImageRecord, loadDraft } from '../features/scanning/draftRepository
 import { resolveDocumentImage } from '../features/processing/imageSource.js'
 import { processingJob } from '../features/processing/processor.js'
 import { loadCollection } from '../features/documents/collections.js'
-import { pdfExportSource } from '../features/pdf/exportHistory.js'
+import { pdfExportSource, recordPdfGeneration } from '../features/pdf/exportHistory.js'
 const props = defineProps({
   session: Object,
   documentId: String,
@@ -47,6 +47,7 @@ async function checkSource() {
     : await loadDraft(props.session.id)
   if (revision !== (collection || props.session).revision)
     throw Object.assign(new Error(), { code: 'sourceChanged' })
+  return revision
 }
 function recordSave({ revision }) {
   const snapshot = prepared.value
@@ -60,7 +61,8 @@ async function generate() {
   error.value = ''
   blob.value = prepared.value = null
   try {
-    await checkSource()
+    const revision = await checkSource()
+    const collectionId = props.collection?.id
     const snapshot = createExportSnapshot(props.session, props.documentId, {
       includeInformation: !scansOnly.value,
       quality: 'high',
@@ -74,7 +76,10 @@ async function generate() {
     })
     await checkSource()
     if (disposed) return
-    prepared.value = { ...snapshot, revision: props.collection?.revision ?? snapshot.revision }
+    const saved = await recordPdfGeneration(pdfExportSource(snapshot, collectionId), revision)
+    if (disposed) return
+    prepared.value = { ...snapshot, revision: saved.revision }
+    emit('recorded', saved.revision)
     filename.value = snapshot.metadata.filename
     blob.value = result.blob
   } catch (reason) {

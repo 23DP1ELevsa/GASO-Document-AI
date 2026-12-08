@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 import { useDraftList } from '../scanning/useDraftList.js'
 import { errorCode } from '../scanning/errors.js'
 import { listCollections, loadCollection } from './collections.js'
-import { collectionDocumentExport, currentExports } from './workflow.js'
+import { currentPdfGeneration } from '../pdf/generationState.js'
 import { exportSignature } from '../pdf/model.js'
 import { documentPages, isConfirmationCurrent, unassignedPages } from './model.js'
 
@@ -24,10 +24,7 @@ export function useDocumentList() {
       error.value = ''
       try {
         const records = new Map()
-        const draftSessions = new Map()
         for (const session of sessions) {
-          draftSessions.set(session.id, session)
-          const exports = currentExports(session)
           for (const document of session.documents.filter((item) => item.pageIds.length)) {
             const key = session.id + ':' + document.id
             records.set(key, {
@@ -36,44 +33,49 @@ export function useDocumentList() {
               draftId: session.id,
               cover: documentPages(session, document)[0]?.thumbnail,
               confirmed: isConfirmationCurrent(session, document),
-              exported: exports.some((item) => item.documentId === document.id),
+              pdfReady: Boolean(currentPdfGeneration(session, document)),
+              signature: exportSignature(session, document),
               updatedAt: document.updatedAt || session.updatedAt,
               memberships: [],
             })
           }
         }
         const sets = await listCollections()
-        const collections = await Promise.all(sets.map(({ id }) => loadCollection(id)))
-        for (const collection of collections) {
-          const set = sets.find(({ id }) => id === collection.id)
-          for (const document of collection.documents) {
-            const key = document.sessionId + ':' + (document.originalDocumentId || document.id)
-            const entry = collectionDocumentExport(collection, document)
-            const version = {
-              key,
-              document,
-              collectionId: set.id,
-              cover: document.pages[0]?.thumbnail,
-              confirmed: isConfirmationCurrent({ pages: document.pages }, document),
-              exported: Boolean(entry),
-              updatedAt: document.savedAt,
-              memberships: [set],
-            }
-            const existing = records.get(key)
-            if (!existing) {
-              records.set(key, version)
-              continue
-            }
+        const snapshots = (
+          await Promise.all(
+            sets.map(async (set) => {
+              const collection = await loadCollection(set.id)
+              return collection.documents.map((document) => ({
+                document,
+                set,
+                pdfGenerations: collection.pdfGenerations,
+              }))
+            }),
+          )
+        )
+          .flat()
+          .sort((a, b) => b.document.savedAt - a.document.savedAt)
+        for (const { document, set, pdfGenerations } of snapshots) {
+          const key = document.sessionId + ':' + (document.originalDocumentId || document.id)
+          const pdfReady = Boolean(currentPdfGeneration(document, document, pdfGenerations))
+          const signature = exportSignature(document, document)
+          const existing = records.get(key)
+          if (existing) {
             existing.memberships.push(set)
-            if (!entry || existing.exported) continue
-            const source = draftSessions.get(existing.draftId) || existing.document
-            if (entry.signature === exportSignature(source, existing.document)) {
-              existing.exported = true
-              existing.pdfVersion = version
-            } else {
-              existing.pdfVersion ||= version
-            }
+            if (existing.signature === signature && pdfReady) existing.pdfReady = true
+            continue
           }
+          records.set(key, {
+            key,
+            document,
+            collectionId: set.id,
+            cover: document.pages[0]?.thumbnail,
+            confirmed: isConfirmationCurrent(document, document),
+            pdfReady,
+            signature,
+            updatedAt: document.savedAt,
+            memberships: [set],
+          })
         }
         if (!active) return
         items.value = [...records.values()].sort((a, b) => b.updatedAt - a.updatedAt)

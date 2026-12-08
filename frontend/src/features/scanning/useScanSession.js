@@ -33,14 +33,15 @@ storageEvents.addEventListener('restored', ({ detail }) => {
   if (detail.deleted) remember(null)
   announce()
 })
-storageEvents.addEventListener('pdf-export', ({ detail: { kind, saved, previousRevision } }) => {
+storageEvents.addEventListener('pdf-metadata', ({ detail: { kind, saved, previousRevision } }) => {
   const current = active.value
   if (kind !== 'sessions' || current?.id !== saved.id) return
   if (current.revision === previousRevision) {
-    // The transaction changed only export history. Keep pending editor changes and navigation.
+    // Keep pending editor changes and navigation when PDF metadata changes.
     active.value = {
       ...current,
       workflow: { ...current.workflow, exports: saved.workflow.exports },
+      pdfGenerations: saved.pdfGenerations,
       revision: saved.revision,
     }
   } else if (!dirty.value && !busy.value) {

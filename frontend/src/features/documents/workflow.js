@@ -106,21 +106,6 @@ export function pdfExportRecord(snapshot, outcome) {
   }
 }
 
-export function collectionDocumentExport(collection, document) {
-  return collection.pdfExports?.find(
-    (entry) =>
-      entry.documentId === document.id && entry.signature === exportSignature(document, document),
-  )
-}
-export function draftIsDownloaded(draft) {
-  const documents = (draft.documents || []).filter((item) => item.pageIds.length)
-  return (
-    draftHasDocuments(draft) &&
-    documents.every((document) =>
-      draft.workflow?.exports?.some((item) => item.documentId === document.id),
-    )
-  )
-}
 export async function recognizeDocument(
   session,
   ocr,

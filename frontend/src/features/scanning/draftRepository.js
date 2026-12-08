@@ -1,7 +1,8 @@
 import { ScanError } from './errors.js'
 import { validateOcr } from '../ocr/model.js'
 import { migrateGrouping, validateDocuments } from '../documents/model.js'
-import { navigationState, currentExports } from '../documents/workflow.js'
+import { navigationState } from '../documents/workflow.js'
+import { currentPdfGenerations, migratePdfGenerations } from '../pdf/generationState.js'
 import { SYNC_STORE, queueChange } from '../storage/queue.js'
 import { readRemoteImage } from '../storage/client.js'
 import { accountScope } from '../auth/scope.js'
@@ -23,12 +24,23 @@ function openDatabase(name) {
     }
     const timer = setTimeout(() => fail(new ScanError('storageBlocked')), 7000)
     try {
-      request = indexedDB.open(name, 4)
+      request = indexedDB.open(name, 5)
       request.onupgradeneeded = () => {
         const db = request.result
         for (const name of STORES)
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' })
         if (!db.objectStoreNames.contains('accountMeta')) db.createObjectStore('accountMeta')
+        for (const name of ['drafts', 'collections']) {
+          const requestCursor = request.transaction.objectStore(name).openCursor()
+          requestCursor.onsuccess = () => {
+            const cursor = requestCursor.result
+            if (!cursor) return
+            const root = cursor.value
+            const migrated = migratePdfGenerations(root, name === 'collections')
+            if (migrated !== root) cursor.update(migrated)
+            cursor.continue()
+          }
+        }
       }
       request.onerror = () => fail(request.error)
       request.onblocked = () => fail(new ScanError('storageBlocked'))
@@ -222,10 +234,8 @@ export function saveDraft(session) {
       const draft = {
         schemaVersion: 2,
         documents: session.documents || [],
-        workflow: navigationState({
-          ...session.workflow,
-          ...(session.workflow?.exports ? { exports: currentExports(session) } : {}),
-        }),
+        workflow: navigationState(session.workflow),
+        pdfGenerations: currentPdfGenerations(session),
         id: session.id,
         createdAt: session.createdAt,
         updatedAt: Date.now(),

@@ -18,7 +18,7 @@ import {
 import { readImageRecord } from '../features/scanning/draftRepository.js'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { collectionSnapshot } from '../features/pdf/collectionSnapshot.js'
-import { pdfExportSource } from '../features/pdf/exportHistory.js'
+import { pdfExportSource, recordPdfGeneration } from '../features/pdf/exportHistory.js'
 import BlobImage from '../components/BlobImage.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeading from '../components/PageHeading.vue'
@@ -210,7 +210,10 @@ async function exportPdf(documentId) {
       if (generation !== loadGeneration) return
       if (latest.revision !== saved.revision)
         throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
-      preparedPdf.value = { ...snapshot, id, revision: saved.revision }
+      const generated = await recordPdfGeneration(pdfExportSource(snapshot, id), saved.revision)
+      if (generation !== loadGeneration) return
+      preparedPdf.value = { ...snapshot, id, revision: generated.revision }
+      recordPdfSave(generated)
       pdfBlob.value = result.blob
       filename.value = snapshot.metadata.filename
     } catch (reason) {

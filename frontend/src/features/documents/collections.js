@@ -3,6 +3,7 @@ import { newId } from '../scanning/id.js'
 import { isConfirmationCurrent, documentPages } from './model.js'
 import { SYNC_STORE, queueChange } from '../storage/queue.js'
 import { currentExports } from './workflow.js'
+import { currentPdfGeneration } from '../pdf/generationState.js'
 
 const stores = ['collections', 'savedDocuments', 'drafts', 'pages', 'images', SYNC_STORE]
 // All mutations run in one IDB transaction. Images are immutable while referenced by a saved document.
@@ -21,6 +22,7 @@ export function createCollection(name) {
     schemaVersion: 1,
     name,
     documentIds: [],
+    pdfGenerations: [],
     revision: 1,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -50,6 +52,9 @@ export function updateCollection(id, revision, transform) {
           ...item,
           name: next.name.trim(),
           documentIds: next.documentIds,
+          pdfGenerations:
+            item.pdfGenerations?.filter((entry) => next.documentIds.includes(entry.documentId)) ||
+            [],
           ...(item.pdfExports && {
             pdfExports: item.pdfExports.filter((entry) =>
               next.documentIds.includes(entry.documentId),
@@ -78,6 +83,7 @@ export async function addDocumentToCollection(collectionId, sessionId, documentI
     pages: documentPages(session, document).map((page) => ({ ...page, imageRecordId: page.id })),
   }
   const pdfExport = currentExports(session).find((entry) => entry.documentId === documentId)
+  const pdfGeneration = currentPdfGeneration(session, document)
   return transaction(stores, 'readwrite', (tx, result, fail) => {
     tx.objectStore('drafts').get(sessionId).onsuccess = (event) => {
       if (event.target.result?.revision !== session.revision) {
@@ -120,6 +126,12 @@ export async function addDocumentToCollection(collectionId, sessionId, documentI
               const next = {
                 ...collection,
                 documentIds: [...collection.documentIds, savedId],
+                ...(pdfGeneration && {
+                  pdfGenerations: [
+                    ...(collection.pdfGenerations || []),
+                    { ...pdfGeneration, documentId: savedId },
+                  ],
+                }),
                 ...(pdfExport && {
                   pdfExports: [
                     ...(collection.pdfExports || []),

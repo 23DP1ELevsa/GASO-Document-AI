@@ -3,12 +3,18 @@ import AppIcon from './AppIcon.vue'
 import BlobImage from './BlobImage.vue'
 import { computed } from 'vue'
 import { t, dateTime } from '../locales'
-import { draftHasDocuments, draftIsDownloaded } from '../features/documents/workflow.js'
+import { draftHasDocuments } from '../features/documents/workflow.js'
+import { currentPdfGenerations } from '../features/pdf/generationState.js'
 import { storageLabel } from '../features/storage/storageStatus.js'
 const props = defineProps({ draft: Object, busy: Boolean, resumableOnly: Boolean })
 defineEmits(['open', 'remove'])
 const status = computed(() => {
-  if (draftIsDownloaded(props.draft)) return 'PDF sagatavots'
+  if (
+    draftHasDocuments(props.draft) &&
+    currentPdfGenerations(props.draft).length ===
+      props.draft.documents.filter((document) => document.pageIds.length).length
+  )
+    return 'PDF sagatavots'
   if (props.draft.workflow?.step === 4) return 'Gatavs eksportam'
   return draftHasDocuments(props.draft) ? 'Jāpārbauda dati' : 'Jāpārbauda lapas'
 })

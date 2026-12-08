@@ -26,7 +26,7 @@ import { ScanError, errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
 import { notifyFeedback } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
-import { pdfExportSource } from '../features/pdf/exportHistory.js'
+import { pdfExportSource, recordPdfGeneration } from '../features/pdf/exportHistory.js'
 
 const props = defineProps({
   controller: Object,
@@ -108,12 +108,14 @@ async function generate() {
   try {
     const prepared = await prepareExport(props.controller, props.documentId, { ...options.value })
     if (disposed || token !== generation) return
-    snapshot.value = prepared
     const generated = await service.generate(prepared, (value) => {
       progress.value = value
     })
     await verifyExport(props.controller, prepared)
     if (disposed || token !== generation) return
+    const saved = await recordPdfGeneration(pdfExportSource(prepared), prepared.revision)
+    if (disposed || token !== generation) return
+    snapshot.value = { ...prepared, revision: saved.revision }
     result.value = generated
     blob.value = generated.blob
   } catch (reason) {

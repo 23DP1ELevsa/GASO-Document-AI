@@ -42,7 +42,7 @@ class MongoDocumentStorageTest extends IsolatedMongoTestCase
         ], self::HEADERS);
     }
 
-    public function test_pdf_export_metadata_round_trips_for_sessions_and_collection_snapshots(): void
+    public function test_pdf_generation_and_export_metadata_round_trip_for_sessions_and_collection_snapshots(): void
     {
         $asset = $this->upload(base64_decode(self::PNG))->assertOk()->json();
         $now = 1795512000000;
@@ -66,15 +66,21 @@ class MongoDocumentStorageTest extends IsolatedMongoTestCase
 
         $entry = ['documentId' => 'doc-a', 'signature' => '["snapshot",{"document_title":"Rēķins"}]', 'filename' => 'Rēķins.pdf', 'downloadedAt' => $now + 1];
         $snapshotEntry = array_replace($entry, ['documentId' => $snapshotId, 'filename' => 'Komplekts.pdf']);
+        $generation = ['documentId' => 'doc-a', 'signature' => $entry['signature']];
+        $snapshotGeneration = array_replace($generation, ['documentId' => $snapshotId]);
+        $session['metadata']['pdfGenerations'] = [$generation];
+        $collection['metadata']['pdfGenerations'] = [$snapshotGeneration];
         $session['metadata']['workflow'] = ['exports' => [$entry]];
         $collection['metadata']['pdfExports'] = [$snapshotEntry];
         $session['metadata']['revision'] = $collection['metadata']['revision'] = 2;
         $this->commit('sessions', 'session-a', 1, 'session-exported', $session)->assertOk();
         $this->commit('collections', 'set-a', 1, 'set-exported', $collection)->assertOk();
         $this->getJson(self::PREFIX.'/sessions/session-a', self::HEADERS)->assertOk()
+            ->assertJsonPath('payload.metadata.pdfGenerations.0', $generation)
             ->assertJsonPath('payload.metadata.workflow.exports.0', $entry)
             ->assertJsonPath('payload.pages.0.original.sha256', $asset['sha256']);
         $this->getJson(self::PREFIX.'/collections/set-a', self::HEADERS)->assertOk()
+            ->assertJsonPath('payload.metadata.pdfGenerations.0', $snapshotGeneration)
             ->assertJsonPath('payload.metadata.pdfExports.0', $snapshotEntry)
             ->assertJsonPath('payload.documents.0.pages.0.original.sha256', $asset['sha256']);
     }

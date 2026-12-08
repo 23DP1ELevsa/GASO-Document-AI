@@ -452,6 +452,7 @@ test('missing images fail visibly without partial download; restoration permits 
   await dialog(page).getByRole('button', { name: 'Priekšskatīt PDF', exact: true }).click()
   await expect(dialog(page).getByRole('alert')).toContainText('attēls nav pieejams')
   await expect(dialog(page).getByRole('button', { name: 'Lejupielādēt PDF' })).toHaveCount(0)
+  expect((await storage(page)).draft.pdfGenerations).toEqual([])
   expect(await page.evaluate(() => pdfWorkers.size)).toBe(0)
   await page.evaluate(async () => {
     const db = await new Promise((resolve) => {
@@ -466,6 +467,9 @@ test('missing images fail visibly without partial download; restoration permits 
     db.close()
   })
   await preview(page)
+  expect((await storage(page)).draft.pdfGenerations).toEqual([
+    expect.objectContaining({ documentId: stored.draft.documents[0].id }),
+  ])
   await close(page)
 })
 

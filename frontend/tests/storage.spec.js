@@ -233,7 +233,7 @@ async function ensureSynced(page, count) {
     .toBe(count)
 }
 
-test('export metadata for a saved document and a collection survives reload and cloud restore', async ({
+test('PDF generation syncs before download and survives reload and cloud restore', async ({
   page,
   context,
   browser,
@@ -257,6 +257,10 @@ test('export metadata for a saved document and a collection survives reload and 
   await page.getByRole('button', { name: 'Visi', exact: true }).click()
   await card.getByRole('button', { name: /Apskatīt dokumentu/ }).click()
   await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()
+  await expect
+    .poll(() => storage.roots.get(sessionPath).payload.metadata.pdfGenerations?.[0])
+    .toMatchObject({ documentId: 'storage-doc', signature: expect.any(String) })
+  expect(storage.roots.get(sessionPath).payload.metadata.workflow.exports).toBeUndefined()
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Lejupielādēt PDF' }).click()
   const saved = await download
@@ -275,15 +279,10 @@ test('export metadata for a saved document and a collection survives reload and 
 
   await page.goto('/#/collections?collection=storage-set')
   await page.getByRole('button', { name: 'Izveidot komplekta PDF' }).click()
-  const collectionDownload = page.waitForEvent('download')
-  await page.getByRole('link', { name: 'Lejupielādēt PDF' }).click()
-  const combined = await collectionDownload
   await expect
-    .poll(() => storage.roots.get(collectionPath).payload.metadata.pdfExports?.[0])
-    .toMatchObject({
-      documentId: 'storage-set:storage-doc',
-      filename: combined.suggestedFilename(),
-    })
+    .poll(() => storage.roots.get(collectionPath).payload.metadata.pdfGenerations?.[0])
+    .toMatchObject({ documentId: 'storage-set:storage-doc', signature: expect.any(String) })
+  expect(storage.roots.get(collectionPath).payload.metadata.pdfExports).toBeUndefined()
   expect(storage.calls.uploads).toBe(2)
 
   const fresh = await browser.newContext({ baseURL, serviceWorkers: 'block' })
@@ -427,7 +426,7 @@ for (const changed of [false, true]) {
       .toBe(false)
     const [stored] = await records(page, 'drafts')
     expect(stored.workflow.step).toBe(3)
-    expect(stored.revision).toBe(changed ? 5 : 6)
+    expect(stored.revision).toBe(changed ? 6 : 7)
     if (changed) expect(stored.workflow.exports).toBeUndefined()
     else
       expect(stored.workflow.exports).toEqual([
@@ -446,40 +445,55 @@ for (const changed of [false, true]) {
   })
 }
 
-test('Android save cancellation leaves PDF empty and a successful save persists the provider filename', async ({
+test('Android PDF is ready without a save and stays ready after cancelling the picker', async ({
   page,
 }) => {
-  await fixture(page, 'Jaunāka melnraksta versija')
+  await fixture(page)
   await mockAndroidPdf(page)
   const openActions = async () => {
-    await page.goto(collectionDocument)
+    await page.goto(savedDocument)
     await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()
-    return page.getByRole('button', { name: 'Saglabāt PDF', exact: true })
+    const save = page.getByRole('button', { name: 'Saglabāt PDF', exact: true })
+    await expect(save).toBeVisible()
+    return save
   }
+  await openActions()
+  expect((await records(page, 'drafts'))[0].pdfGenerations).toHaveLength(1)
+  expect((await records(page, 'drafts'))[0].workflow.exports).toBeUndefined()
+  await page.reload()
+  await page.goto(documents)
+  await page.getByRole('button', { name: 'PDF', exact: true }).click()
+  await expect(page.getByTestId('document-card')).toContainText('PDF sagatavots')
+
   await (await openActions()).click()
   await expect(page.getByRole('dialog').getByText('Darbība atcelta.')).toBeVisible()
-  expect((await records(page, 'collections'))[0].pdfExports).toBeUndefined()
+  expect((await records(page, 'drafts'))[0].workflow.exports).toBeUndefined()
   await page.getByRole('button', { name: 'Aizvērt PDF' }).click()
   await page.goto(documents)
   await page.getByRole('button', { name: 'PDF', exact: true }).click()
-  await expect(page.getByText('Nav atbilstošu dokumentu')).toBeVisible()
+  await expect(page.getByTestId('document-card')).toHaveCount(1)
 
   await page.evaluate(() => sessionStorage.setItem('test:android-save', 'saved'))
   await (await openActions()).click()
   await expect
-    .poll(async () => (await records(page, 'collections'))[0].pdfExports?.[0]?.filename)
+    .poll(async () => (await records(page, 'drafts'))[0].workflow.exports?.[0]?.filename)
     .toBe('No Android dokumentiem.pdf')
-  expect((await records(page, 'drafts'))[0].workflow.exports).toBeUndefined()
+})
+
+test('generating a PDF for an older collection snapshot leaves the current draft in Iesāktie', async ({
+  page,
+}) => {
+  await fixture(page, 'Jaunāka melnraksta versija')
+  await page.goto(collectionDocument)
+  await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Lejupielādēt PDF' })).toBeVisible()
+  expect((await records(page, 'collections'))[0].pdfGenerations).toHaveLength(1)
   await page.getByRole('button', { name: 'Aizvērt PDF' }).click()
   await page.goto(documents)
   await page.getByRole('button', { name: 'Iesāktie', exact: true }).click()
   await expect(page.getByTestId('document-card')).toContainText('Jaunāka melnraksta versija')
   await page.getByRole('button', { name: 'PDF', exact: true }).click()
-  await expect(page.getByTestId('document-card')).toContainText('PDF sagatavots')
-  await page.reload()
-  await page.getByRole('button', { name: 'PDF', exact: true }).click()
-  await page.getByRole('button', { name: /Apskatīt dokumentu/ }).click()
-  await expect(page).toHaveURL((url) => url.hash === collectionDocument.slice(1))
+  await expect(page.getByText('Nav atbilstošu dokumentu')).toBeVisible()
 })
 
 test('v2 migration retries a lost commit, preserves originals and restores PDF images', async ({
