@@ -1,0 +1,59 @@
+name: Android PDF diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VITE_API_BASE_URL: https://gaso-api-production.up.railway.app
+      GASO_PDF_DIAGNOSTICS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install dependencies and prepare diagnostic assets
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:unit
+          npm run android:sync:production
+      - name: Assemble diagnostic APK
+        working-directory: frontend/android
+        run: bash gradlew --no-daemon :app:assemblePdfDiagnostic --console=plain
+      - name: Verify isolated diagnostic package
+        run: |
+          set -euo pipefail
+          apk=frontend/android/app/build/outputs/apk/pdfDiagnostic/app-pdfDiagnostic.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/pdf-diag-badging.txt"
+          grep -F "package: name='lv.gaso.documentai.prototype.pdfdiag'" "$RUNNER_TEMP/pdf-diag-badging.txt"
+          grep -F 'application-debuggable' "$RUNNER_TEMP/pdf-diag-badging.txt"
+          mkdir -p dist
+          cp "$apk" dist/gaso-document-ai-pdfdiag.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: gaso-document-ai-pdfdiag
+          path: dist/gaso-document-ai-pdfdiag.apk
+          if-no-files-found: error
+          retention-days: 7
