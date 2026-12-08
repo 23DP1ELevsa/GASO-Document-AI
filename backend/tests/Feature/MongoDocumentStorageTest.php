@@ -42,6 +42,43 @@ class MongoDocumentStorageTest extends IsolatedMongoTestCase
         ], self::HEADERS);
     }
 
+    public function test_pdf_export_metadata_round_trips_for_sessions_and_collection_snapshots(): void
+    {
+        $asset = $this->upload(base64_decode(self::PNG))->assertOk()->json();
+        $now = 1795512000000;
+        $page = ['metadata' => ['id' => 'page-a'], 'imageRecordId' => 'page-a', 'original' => $asset];
+        $document = ['id' => 'doc-a', 'sessionId' => 'session-a', 'pageIds' => ['page-a'], 'values' => (object) []];
+        $timestamps = ['revision' => 1, 'createdAt' => $now, 'updatedAt' => $now];
+        $session = ['metadata' => $timestamps + [
+            'id' => 'session-a', 'schemaVersion' => 2, 'pageIds' => ['page-a'], 'workflow' => (object) [],
+        ], 'pages' => [$page], 'documents' => [$document]];
+        $snapshotId = 'set-a:doc-a';
+        $collection = ['metadata' => $timestamps + [
+            'id' => 'set-a', 'name' => 'PDF komplekts', 'schemaVersion' => 1, 'documentIds' => [$snapshotId],
+        ], 'documents' => [[
+            'metadata' => array_replace($document, [
+                'id' => $snapshotId, 'originalDocumentId' => 'doc-a', 'confirmed' => false, 'savedAt' => $now,
+            ]),
+            'pages' => [array_replace($page, ['imageRecordId' => 'page-a:saved:local'])],
+        ]]];
+        $this->commit('sessions', 'session-a', 0, 'session-created', $session)->assertCreated();
+        $this->commit('collections', 'set-a', 0, 'set-created', $collection)->assertCreated();
+
+        $entry = ['documentId' => 'doc-a', 'signature' => '["snapshot",{"document_title":"Rēķins"}]', 'filename' => 'Rēķins.pdf', 'downloadedAt' => $now + 1];
+        $snapshotEntry = array_replace($entry, ['documentId' => $snapshotId, 'filename' => 'Komplekts.pdf']);
+        $session['metadata']['workflow'] = ['exports' => [$entry]];
+        $collection['metadata']['pdfExports'] = [$snapshotEntry];
+        $session['metadata']['revision'] = $collection['metadata']['revision'] = 2;
+        $this->commit('sessions', 'session-a', 1, 'session-exported', $session)->assertOk();
+        $this->commit('collections', 'set-a', 1, 'set-exported', $collection)->assertOk();
+        $this->getJson(self::PREFIX.'/sessions/session-a', self::HEADERS)->assertOk()
+            ->assertJsonPath('payload.metadata.workflow.exports.0', $entry)
+            ->assertJsonPath('payload.pages.0.original.sha256', $asset['sha256']);
+        $this->getJson(self::PREFIX.'/collections/set-a', self::HEADERS)->assertOk()
+            ->assertJsonPath('payload.metadata.pdfExports.0', $snapshotEntry)
+            ->assertJsonPath('payload.documents.0.pages.0.original.sha256', $asset['sha256']);
+    }
+
     public function test_account_namespaces_isolate_documents_collections_and_identical_image_hashes(): void
     {
         $png = base64_decode(self::PNG);

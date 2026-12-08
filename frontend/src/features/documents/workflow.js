@@ -5,8 +5,8 @@ import {
   unassignedPages,
   documentPages,
   isConfirmationCurrent,
-  sourceVersion,
 } from './model.js'
+import { exportSignature } from '../pdf/model.js'
 import { isOcrStale } from '../ocr/model.js'
 import { AiError } from './openai.js'
 
@@ -93,17 +93,24 @@ export function draftHasDocuments(draft) {
 export function currentExports(session) {
   return (session.workflow?.exports || []).filter((entry) => {
     const document = session.documents.find((item) => item.id === entry.documentId)
-    return (
-      document &&
-      entry.signature ===
-        JSON.stringify([
-          sourceVersion(session, document),
-          document.values,
-          document.customFields,
-          document.confirmation,
-        ])
-    )
+    return document && entry.signature === exportSignature(session, document)
   })
+}
+export function pdfExportRecord(snapshot, outcome) {
+  if (outcome?.status !== 'saved' && outcome?.status !== 'requested') return null
+  return {
+    documentId: snapshot.documentId,
+    signature: snapshot.signature,
+    filename: outcome.name || snapshot.metadata.filename,
+    downloadedAt: Date.now(),
+  }
+}
+
+export function collectionDocumentExport(collection, document) {
+  return collection.pdfExports?.find(
+    (entry) =>
+      entry.documentId === document.id && entry.signature === exportSignature(document, document),
+  )
 }
 export function draftIsDownloaded(draft) {
   const documents = (draft.documents || []).filter((item) => item.pageIds.length)

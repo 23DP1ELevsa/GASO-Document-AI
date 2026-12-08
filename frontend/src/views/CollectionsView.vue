@@ -14,10 +14,12 @@ import {
   updateCollection,
   removeCollectionDocument,
   deleteCollection,
+  saveCollectionExports,
 } from '../features/documents/collections.js'
 import { readImageRecord } from '../features/scanning/draftRepository.js'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { collectionSnapshot } from '../features/pdf/collectionSnapshot.js'
+import { pdfExportRecord } from '../features/documents/workflow.js'
 import BlobImage from '../components/BlobImage.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeading from '../components/PageHeading.vue'
@@ -44,7 +46,7 @@ const items = ref([]),
   filename = ref('')
 const pdfActions = ref(null)
 const delivering = ref(false)
-const pdfRevision = ref(null)
+const preparedPdf = shallowRef(null)
 const heading = ref(null)
 notifyFeedback({ error })
 const opening = ref(false)
@@ -72,12 +74,28 @@ const locked = computed(() => busy.value || delivering.value)
 const updateBlocked = computed(() => locked.value || creating.value)
 defineExpose({ goBack, backDisabled: locked, updateBlocked })
 function clearPdf() {
-  pdfBlob.value = pdfRevision.value = null
+  pdfBlob.value = preparedPdf.value = null
 }
 async function checkPdfSource() {
   const { revision } = await loadCollection(collectionId.value)
-  if (revision !== pdfRevision.value)
+  if (revision !== preparedPdf.value?.revision)
     throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
+}
+async function recordPdfSave(outcome) {
+  const prepared = preparedPdf.value
+  if (!prepared) return
+  const entries = prepared.documents
+    .map((document) => pdfExportRecord({ ...document, metadata: prepared.metadata }, outcome))
+    .filter(Boolean)
+  if (!entries.length) return
+  const { revision, updatedAt } = await saveCollectionExports(
+    prepared.id,
+    prepared.revision,
+    entries,
+  )
+  if (preparedPdf.value !== prepared) return
+  preparedPdf.value = { ...prepared, revision }
+  current.value = { ...current.value, revision, updatedAt }
 }
 async function refresh() {
   items.value = await listCollections()
@@ -203,7 +221,7 @@ async function exportPdf(documentId) {
       if (generation !== loadGeneration) return
       if (latest.revision !== saved.revision)
         throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
-      pdfRevision.value = saved.revision
+      preparedPdf.value = { ...snapshot, id, revision: saved.revision }
       pdfBlob.value = result.blob
       filename.value = snapshot.metadata.filename
     } catch (reason) {
@@ -356,6 +374,7 @@ onUnmounted(() => {
         :blob="pdfBlob"
         :filename="filename"
         :verify="checkPdfSource"
+        :record-save="recordPdfSave"
         @busy="delivering = $event"
       />
       <v-btn color="error" variant="text" :disabled="busy" @click="discard">Dzēst komplektu</v-btn>

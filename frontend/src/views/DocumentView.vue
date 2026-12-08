@@ -22,6 +22,7 @@ const route = useRoute(),
   scanner = useScanSession()
 const saved = shallowRef(null),
   item = shallowRef(null),
+  collectionSource = shallowRef(null),
   loading = ref(true),
   error = ref(''),
   pdf = ref(false),
@@ -50,9 +51,9 @@ async function load() {
   pdf.value = false
   preview.value = null
   try {
-    let session, document
+    let session, document, collection
     if (frozen.value) {
-      const collection = await loadCollection(route.query.collection)
+      collection = await loadCollection(route.query.collection)
       document = collection.documents.find((entry) => entry.id === route.params.id)
       if (!document) throw new Error('Dokuments nav atrasts komplektā.')
       session = {
@@ -86,6 +87,9 @@ async function load() {
     if (current !== generation) return
     saved.value = session
     item.value = document
+    collectionSource.value = collection
+      ? { id: collection.id, revision: collection.revision }
+      : null
     editable.value = canEdit
     memberships.value = links
   } catch (reason) {
@@ -94,6 +98,10 @@ async function load() {
   } finally {
     if (current === generation) loading.value = false
   }
+}
+function recordPdfRevision(revision) {
+  if (collectionSource.value) collectionSource.value = { ...collectionSource.value, revision }
+  else saved.value = { ...saved.value, revision }
 }
 function goBack() {
   const { back } = router.options.history.state
@@ -220,8 +228,9 @@ onUnmounted(() => {
       ref="pdfDialog"
       :session="saved"
       :document-id="item.id"
-      :frozen="frozen"
+      :collection="collectionSource"
       :confirmed="Boolean(confirmed)"
+      @recorded="recordPdfRevision"
       @close="pdf = false"
     />
   </div>

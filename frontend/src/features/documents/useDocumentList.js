@@ -2,7 +2,8 @@ import { ref, watch } from 'vue'
 import { useDraftList } from '../scanning/useDraftList.js'
 import { errorCode } from '../scanning/errors.js'
 import { listCollections, loadCollection } from './collections.js'
-import { currentExports } from './workflow.js'
+import { collectionDocumentExport, currentExports } from './workflow.js'
+import { exportSignature } from '../pdf/model.js'
 import { documentPages, isConfirmationCurrent, unassignedPages } from './model.js'
 
 export function useDocumentList() {
@@ -23,7 +24,9 @@ export function useDocumentList() {
       error.value = ''
       try {
         const records = new Map()
+        const draftSessions = new Map()
         for (const session of sessions) {
+          draftSessions.set(session.id, session)
           const exports = currentExports(session)
           for (const document of session.documents.filter((item) => item.pageIds.length)) {
             const key = session.id + ':' + document.id
@@ -44,18 +47,32 @@ export function useDocumentList() {
         for (const collection of collections) {
           const set = sets.find(({ id }) => id === collection.id)
           for (const document of collection.documents) {
-            const key = document.sessionId + ':' + document.originalDocumentId
-            if (records.has(key)) records.get(key).memberships.push(set)
-            else
-              records.set(key, {
-                key,
-                document,
-                collectionId: set.id,
-                cover: document.pages[0]?.thumbnail,
-                confirmed: isConfirmationCurrent({ pages: document.pages }, document),
-                updatedAt: document.savedAt,
-                memberships: [set],
-              })
+            const key = document.sessionId + ':' + (document.originalDocumentId || document.id)
+            const entry = collectionDocumentExport(collection, document)
+            const version = {
+              key,
+              document,
+              collectionId: set.id,
+              cover: document.pages[0]?.thumbnail,
+              confirmed: isConfirmationCurrent({ pages: document.pages }, document),
+              exported: Boolean(entry),
+              updatedAt: document.savedAt,
+              memberships: [set],
+            }
+            const existing = records.get(key)
+            if (!existing) {
+              records.set(key, version)
+              continue
+            }
+            existing.memberships.push(set)
+            if (!entry || existing.exported) continue
+            const source = draftSessions.get(existing.draftId) || existing.document
+            if (entry.signature === exportSignature(source, existing.document)) {
+              existing.exported = true
+              existing.pdfVersion = version
+            } else {
+              existing.pdfVersion ||= version
+            }
           }
         }
         if (!active) return

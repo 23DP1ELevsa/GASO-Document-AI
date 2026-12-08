@@ -32,17 +32,19 @@ const matches = (value) =>
     .toLocaleLowerCase('lv')
     .includes(search.value)
 const filtered = computed(() =>
-  items.value.filter(
-    ({ document, exported }) =>
-      (filter.value === 'all' || (filter.value === 'pdf' ? exported : !exported)) &&
-      [
-        documentTitle(document),
-        t('grouping.types.' + (document.values.document_type || 'unknown')),
-        document.values.document_number,
-        document.values.invoice_number,
-        document.values.contract_number,
-      ].some(matches),
-  ),
+  items.value
+    .map((item) => (filter.value === 'pdf' ? item.pdfVersion || item : item))
+    .filter(
+      ({ document, exported }) =>
+        (filter.value === 'all' || (filter.value === 'pdf' ? exported : !exported)) &&
+        [
+          documentTitle(document),
+          t('grouping.types.' + (document.values.document_type || 'unknown')),
+          document.values.document_number,
+          document.values.invoice_number,
+          document.values.contract_number,
+        ].some(matches),
+    ),
 )
 const draftMatches = computed(() =>
   filter.value === 'pdf'

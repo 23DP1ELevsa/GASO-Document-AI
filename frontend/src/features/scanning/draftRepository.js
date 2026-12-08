@@ -273,6 +273,28 @@ export function saveDraft(session) {
   })
 }
 
+export function saveDraftExport({ sessionId, revision }, entry) {
+  return transaction(['drafts', SYNC_STORE], 'readwrite', (tx, result, fail) => {
+    const drafts = tx.objectStore('drafts')
+    drafts.get(sessionId).onsuccess = guarded(fail, ({ target }) => {
+      const current = target.result
+      if (current?.revision !== revision) throw new ScanError('conflict')
+      const exports = (current.workflow?.exports || []).filter(
+        (item) => item.documentId !== entry.documentId,
+      )
+      const saved = {
+        ...current,
+        workflow: navigationState({ ...current.workflow, exports: [...exports, entry] }),
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+      }
+      drafts.put(saved)
+      queueChange(tx, 'sessions', sessionId)
+      result(saved)
+    })
+  })
+}
+
 export function deleteDraft(id) {
   return transaction(STORES, 'readwrite', (tx, result, fail) => {
     tx.objectStore('drafts').get(id).onsuccess = guarded(fail, (event) => {

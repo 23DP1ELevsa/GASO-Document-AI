@@ -11,7 +11,7 @@ import { navigationState, asSingleDocument, groupAtBoundaries } from '../documen
 import { storageEvents } from '../storage/queue.js'
 import { accountEvents, accountKey } from '../auth/scope.js'
 import {
-  draftsChanged,
+  announceDraftsChanged as announce,
   hasUnsavedChanges,
   scanBusy as busy,
   scanDirty as dirty,
@@ -33,20 +33,6 @@ storageEvents.addEventListener('restored', ({ detail }) => {
   if (detail.deleted) remember(null)
   announce()
 })
-function announce() {
-  draftsChanged.value++
-  try {
-    if (typeof BroadcastChannel === 'function') {
-      const key = accountKey('gaso-drafts')
-      if (!key) return
-      const channel = new BroadcastChannel(key)
-      channel.postMessage('changed')
-      channel.close()
-    }
-  } catch {
-    /* Optional cross-tab notifications must not turn a committed save into an error. */
-  }
-}
 function remember(id) {
   try {
     const key = accountKey(POINTER_KEY)
@@ -231,6 +217,20 @@ export function useScanSession() {
       busy.value = false
     }
   }
+  async function recordExport(snapshot, entry) {
+    const metadata = await repository.saveDraftExport(snapshot, entry)
+    const current = active.value
+    if (current?.id === snapshot.sessionId && current.revision === snapshot.revision) {
+      // Keep any in-memory edits and merge the persisted export into their workflow.
+      active.value = {
+        ...current,
+        workflow: { ...current.workflow, exports: metadata.workflow.exports },
+        revision: metadata.revision,
+      }
+    }
+    announce()
+    return metadata.revision
+  }
   function changeDocuments(action, ...args) {
     if (busy.value || !active.value) throw new ScanError('busy')
     const operation = documents[action]
@@ -312,6 +312,7 @@ export function useScanSession() {
     applyOcr,
     editOcrText,
     save,
+    recordExport,
     discard,
     changeDocuments,
     analyzeDocument,

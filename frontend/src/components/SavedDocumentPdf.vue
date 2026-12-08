@@ -9,16 +9,21 @@ import { createExportSnapshot } from '../features/pdf/model.js'
 import { readImageRecord, loadDraft } from '../features/scanning/draftRepository.js'
 import { resolveDocumentImage } from '../features/processing/imageSource.js'
 import { processingJob } from '../features/processing/processor.js'
+import { useScanSession } from '../features/scanning/useScanSession.js'
+import { loadCollection, saveCollectionExports } from '../features/documents/collections.js'
+import { pdfExportRecord } from '../features/documents/workflow.js'
 const props = defineProps({
   session: Object,
   documentId: String,
-  frozen: Boolean,
+  collection: Object,
   confirmed: Boolean,
 })
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'recorded'])
+const scanner = useScanSession()
 const busy = ref(false),
   error = ref(''),
   blob = shallowRef(null),
+  prepared = shallowRef(null),
   filename = ref('Dokuments.pdf'),
   scansOnly = ref(!props.confirmed),
   progress = ref('')
@@ -38,14 +43,29 @@ function goBack() {
 }
 defineExpose({ goBack })
 async function checkSource() {
-  if (!props.frozen && (await loadDraft(props.session.id)).revision !== props.session.revision)
+  const collection = props.collection
+  const { revision } = collection
+    ? await loadCollection(collection.id)
+    : await loadDraft(props.session.id)
+  if (revision !== (collection || props.session).revision)
     throw Object.assign(new Error(), { code: 'sourceChanged' })
+}
+async function recordSave(outcome) {
+  const snapshot = prepared.value
+  if (!snapshot) return
+  const entry = pdfExportRecord(snapshot, outcome)
+  if (!entry) return
+  const revision = props.collection
+    ? (await saveCollectionExports(props.collection.id, snapshot.revision, [entry])).revision
+    : await scanner.recordExport(snapshot, entry)
+  prepared.value = { ...snapshot, revision }
+  emit('recorded', revision)
 }
 async function generate() {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  blob.value = null
+  blob.value = prepared.value = null
   try {
     await checkSource()
     const snapshot = createExportSnapshot(props.session, props.documentId, {
@@ -61,6 +81,7 @@ async function generate() {
     })
     await checkSource()
     if (disposed) return
+    prepared.value = { ...snapshot, revision: props.collection?.revision ?? snapshot.revision }
     filename.value = snapshot.metadata.filename
     blob.value = result.blob
   } catch (reason) {
@@ -73,7 +94,7 @@ onMounted(generate)
 onUnmounted(() => {
   disposed = true
   service.dispose()
-  blob.value = null
+  blob.value = prepared.value = null
 })
 </script>
 <template>
@@ -116,6 +137,7 @@ onUnmounted(() => {
         :blob="blob"
         :filename="filename"
         :verify="checkSource"
+        :record-save="recordSave"
         @busy="delivering = $event"
       />
       <v-btn v-if="error" variant="tonal" :disabled="busy" @click="generate">Mēģināt vēlreiz</v-btn>

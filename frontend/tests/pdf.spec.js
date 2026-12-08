@@ -270,6 +270,9 @@ test('PDF with searchable Unicode information uses only the selected group, appr
   expect(after.pages).toEqual(before.pages)
   expect(after.draft.documents).toEqual(before.draft.documents)
   expect(after.draft.pageIds).toEqual(before.draft.pageIds)
+  expect(after.draft.workflow.exports).toEqual([
+    expect.objectContaining({ documentId: before.draft.documents[0].id, filename }),
+  ])
   expect(requests).toEqual([])
   await page.screenshot({ path: testInfo.outputPath('pdf-preview.png'), fullPage: true })
   await close(page)

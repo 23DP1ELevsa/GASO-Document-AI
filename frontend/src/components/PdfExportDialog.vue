@@ -26,6 +26,7 @@ import { ScanError, errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
 import { notifyFeedback } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
+import { pdfExportRecord } from '../features/documents/workflow.js'
 
 const props = defineProps({
   controller: Object,
@@ -151,26 +152,13 @@ async function deliver(kind) {
     }
     if (disposed || !outcome) return
     if (outcome.code === 'noViewer') preview.value = true
-    if (outcome.status !== 'saved' && outcome.status !== 'requested') return
-    downloadedName.value = outcome.name || prepared.metadata.filename
+    const entry = kind === 'save' && pdfExportRecord(prepared, outcome)
+    if (!entry) return
+    downloadedName.value = entry.filename
     completionMessage.value = deliveryStatus(outcome.status)
     completed.value = true
-    const exports = (props.controller.active.value.workflow?.exports || []).filter(
-      (item) => item.documentId !== props.documentId,
-    )
-    props.controller.setWorkflow({
-      exports: [
-        ...exports,
-        {
-          documentId: props.documentId,
-          signature: prepared.signature,
-          filename: downloadedName.value,
-          downloadedAt: Date.now(),
-        },
-      ],
-    })
-    await props.controller.save()
-    snapshot.value = { ...prepared, revision: props.controller.active.value.revision }
+    const revision = await props.controller.recordExport(prepared, entry)
+    snapshot.value = { ...prepared, revision }
     await verifyExport(props.controller, snapshot.value)
   } catch (reason) {
     clearResult()
