@@ -10,6 +10,7 @@ import { analysisPayload, requestAiAnalysis, attachAiAnalysis } from '../documen
 import { navigationState, asSingleDocument, groupAtBoundaries } from '../documents/workflow.js'
 import { storageEvents } from '../storage/queue.js'
 import { accountEvents, accountKey } from '../auth/scope.js'
+import { pdfDiagnostic, pdfDiagnosticFailure } from '../pdf/diagnostics.js'
 import {
   announceDraftsChanged as announce,
   hasUnsavedChanges,
@@ -218,7 +219,11 @@ export function useScanSession() {
     }
   }
   async function recordExport(snapshot, entry) {
-    const metadata = await repository.saveDraftExport(snapshot, entry)
+    pdfDiagnostic('record.start', { expected: snapshot.revision })
+    const metadata = await repository.saveDraftExport(snapshot, entry).catch((reason) => {
+      pdfDiagnosticFailure('record.failed', reason)
+      throw reason
+    })
     const current = active.value
     if (current?.id === snapshot.sessionId && current.revision === snapshot.revision) {
       // Keep any in-memory edits and merge the persisted export into their workflow.
@@ -229,6 +234,10 @@ export function useScanSession() {
       }
     }
     announce()
+    pdfDiagnostic('record.finish', {
+      actual: metadata.revision,
+      sameSession: current?.id === snapshot.sessionId,
+    })
     return metadata.revision
   }
   function changeDocuments(action, ...args) {

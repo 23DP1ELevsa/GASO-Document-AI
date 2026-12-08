@@ -5,6 +5,13 @@ import { navigationState, currentExports } from '../documents/workflow.js'
 import { SYNC_STORE, queueChange } from '../storage/queue.js'
 import { readRemoteImage } from '../storage/client.js'
 import { accountScope } from '../auth/scope.js'
+import { exportSignature } from '../pdf/model.js'
+import {
+  logPdfSignature,
+  pdfDiagnostic,
+  pdfDiagnosticFailure,
+  pdfDiagnosticsEnabled,
+} from '../pdf/diagnostics.js'
 
 export const DATABASE_NAME = 'gaso-document-ai'
 export const DATA_STORES = ['drafts', 'pages', 'images', 'collections', 'savedDocuments']
@@ -278,6 +285,12 @@ export function saveDraftExport({ sessionId, revision }, entry) {
     const drafts = tx.objectStore('drafts')
     drafts.get(sessionId).onsuccess = guarded(fail, ({ target }) => {
       const current = target.result
+      pdfDiagnostic('idb.revision', {
+        expected: revision,
+        actual: current?.revision,
+        present: Boolean(current),
+        before: current?.workflow?.exports?.length ?? 0,
+      })
       if (current?.revision !== revision) throw new ScanError('conflict')
       const exports = (current.workflow?.exports || []).filter(
         (item) => item.documentId !== entry.documentId,
@@ -292,6 +305,34 @@ export function saveDraftExport({ sessionId, revision }, entry) {
       queueChange(tx, 'sessions', sessionId)
       result(saved)
     })
+  }).then((saved) => {
+    if (pdfDiagnosticsEnabled) {
+      pdfDiagnostic('idb.committed', {
+        actual: saved.revision,
+        count: saved.workflow.exports.length,
+      })
+      void loadDraft(sessionId)
+        .then((session) => {
+          const document = session.documents.find((item) => item.id === entry.documentId)
+          const recorded = session.workflow?.exports?.find(
+            (item) => item.documentId === entry.documentId,
+          )
+          logPdfSignature(
+            'idb.readback',
+            entry.signature,
+            document && exportSignature(session, document),
+            {
+              expected: saved.revision,
+              actual: session.revision,
+              count: session.workflow?.exports?.length ?? 0,
+              present: Boolean(recorded),
+              matched: recorded?.signature === entry.signature,
+            },
+          )
+        })
+        .catch((reason) => pdfDiagnosticFailure('idb.readback.failed', reason))
+    }
+    return saved
   })
 }
 

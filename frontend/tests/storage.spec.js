@@ -309,6 +309,40 @@ test('export metadata for a saved document and a collection survives reload and 
   }
 })
 
+test('a server revision conflict leaves the local PDF export visible', async ({
+  page,
+  context,
+}) => {
+  const files = await fixture(page)
+  const storage = await mockStorage(context, files)
+  page.on('dialog', (dialog) => dialog.accept())
+  await page.goto(settings)
+  await cloudMode(page).click()
+  await showCopies(page)
+  await page.getByRole('button', { name: 'Sinhronizēt esošos dokumentus' }).click()
+  await ensureSynced(page, 2)
+
+  storage.roots.get(sessionPath).revision++
+  await page.goto(savedDocument)
+  await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Lejupielādēt PDF' }).click()
+  const saved = await download
+  await expect
+    .poll(
+      async () =>
+        (await records(page, 'storageSync')).find((row) => row.id === sessionPath.slice(1))?.status,
+    )
+    .toBe('conflict')
+  expect((await records(page, 'drafts'))[0].workflow.exports).toEqual([
+    expect.objectContaining({ documentId: 'storage-doc', filename: saved.suggestedFilename() }),
+  ])
+  await page.getByRole('button', { name: 'Aizvērt PDF' }).click()
+  await page.goto(documents)
+  await page.getByRole('button', { name: 'PDF', exact: true }).click()
+  await expect(page.getByTestId('document-card')).toContainText('PDF sagatavots')
+})
+
 test('Android save cancellation leaves PDF empty and a successful save persists the provider filename', async ({
   page,
 }) => {

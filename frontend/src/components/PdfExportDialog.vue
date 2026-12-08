@@ -27,6 +27,11 @@ import { t } from '../locales'
 import { notifyFeedback } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
 import { pdfExportRecord } from '../features/documents/workflow.js'
+import {
+  pdfDiagnostic,
+  pdfDeliveryMetrics,
+  pdfDiagnosticFailure,
+} from '../features/pdf/diagnostics.js'
 
 const props = defineProps({
   controller: Object,
@@ -109,6 +114,7 @@ async function generate() {
     const prepared = await prepareExport(props.controller, props.documentId, { ...options.value })
     if (disposed || token !== generation) return
     snapshot.value = prepared
+    pdfDiagnostic('scan.prepared', { actual: prepared.revision })
     const generated = await service.generate(prepared, (value) => {
       progress.value = value
     })
@@ -144,6 +150,9 @@ async function deliver(kind) {
         throw reason
       }
     })
+    if (kind === 'save') {
+      pdfDiagnostic('scan.delivery.return', { ...pdfDeliveryMetrics(outcome), disposed })
+    }
     if (stale) {
       error.value = deliveryError.value
       result.value = blob.value = snapshot.value = null
@@ -161,6 +170,7 @@ async function deliver(kind) {
     snapshot.value = { ...prepared, revision }
     await verifyExport(props.controller, snapshot.value)
   } catch (reason) {
+    pdfDiagnosticFailure('scan.record.failed', reason)
     clearResult()
     historyError.value = 'Dokumenta eksporta statusu neizdevās saglabāt. ' + message(reason)
   } finally {
@@ -185,6 +195,7 @@ onMounted(() => {
   if (props.autoPreview && canGenerate.value) generate()
 })
 onScopeDispose(() => {
+  if (recording.value) pdfDiagnostic('scan.disposed', { ready: Boolean(snapshot.value) })
   disposed = true
   generation++
   service.dispose()

@@ -101,6 +101,7 @@ public class PdfFilesPlugin extends Plugin {
     @PluginMethod
     public void save(PluginCall call) {
         if (saving) {
+            PdfDiagnostics.nativeEvent(getContext(), "native.save.busy");
             call.reject("A PDF picker is already open", "busy");
             return;
         }
@@ -111,9 +112,11 @@ public class PdfFilesPlugin extends Plugin {
                 .setType(MIME)
                 .putExtra(Intent.EXTRA_TITLE, file.getName());
             saving = true;
+            PdfDiagnostics.nativeEvent(getContext(), "native.picker.launch");
             startActivityForResult(call, picker, "documentCreated");
         } catch (IOException | ActivityNotFoundException | SecurityException error) {
             saving = false;
+            PdfDiagnostics.nativeEvent(getContext(), "native.picker.launch.failed");
             call.reject("Cannot create PDF", "file");
         }
     }
@@ -122,14 +125,23 @@ public class PdfFilesPlugin extends Plugin {
     private void documentCreated(PluginCall call, ActivityResult result) {
         execute(() -> {
             try {
+                boolean cancelled = result.getResultCode() == Activity.RESULT_CANCELED;
+                boolean ok = result.getResultCode() == Activity.RESULT_OK;
+                if (PdfDiagnostics.enabled(getContext())) {
+                    Uri resultUri = result.getData() == null ? null : result.getData().getData();
+                    PdfDiagnostics.nativeEvent(getContext(), "native.picker.result ok=" + ok +
+                        " cancelled=" + cancelled + " contentUri=" +
+                        (resultUri != null && ContentResolver.SCHEME_CONTENT.equals(resultUri.getScheme())) +
+                        " hasCall=" + (call != null) + " restoredCall=" +
+                        (call != null && PluginCall.CALLBACK_ID_DANGLING.equals(call.getCallbackId())));
+                }
                 if (call == null) return;
-                if (result.getResultCode() == Activity.RESULT_CANCELED) {
+                if (cancelled) {
                     resolve(call, "cancelled");
                     return;
                 }
                 Uri uri = result.getData() == null ? null : result.getData().getData();
-                if (result.getResultCode() != Activity.RESULT_OK || uri == null ||
-                    !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                if (!ok || uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
                     throw new IOException("Missing document URI");
                 }
                 writeDocument(stagedPdf(call), uri);
@@ -137,13 +149,21 @@ public class PdfFilesPlugin extends Plugin {
                 saved.put("status", "saved");
                 String name = displayName(uri);
                 if (name != null) saved.put("name", name);
+                PdfDiagnostics.nativeEvent(getContext(), "native.write.saved hasName=" + (name != null));
                 call.resolve(saved);
             } catch (IOException | RuntimeException error) {
+                PdfDiagnostics.nativeEvent(getContext(), "native.write.failed");
                 if (call != null) call.reject("Cannot write PDF", "file");
             } finally {
                 saving = false;
             }
         });
+    }
+
+    @PluginMethod
+    public void diagnostic(PluginCall call) {
+        PdfDiagnostics.webEvent(getContext(), call);
+        call.resolve();
     }
 
     private String displayName(Uri uri) {

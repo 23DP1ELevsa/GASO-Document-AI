@@ -7,6 +7,7 @@ import {
   isConfirmationCurrent,
 } from './model.js'
 import { exportSignature } from '../pdf/model.js'
+import { logPdfSignature } from '../pdf/diagnostics.js'
 import { isOcrStale } from '../ocr/model.js'
 import { AiError } from './openai.js'
 
@@ -93,7 +94,12 @@ export function draftHasDocuments(draft) {
 export function currentExports(session) {
   return (session.workflow?.exports || []).filter((entry) => {
     const document = session.documents.find((item) => item.id === entry.documentId)
-    return document && entry.signature === exportSignature(session, document)
+    const signature = document && exportSignature(session, document)
+    logPdfSignature('workflow.signature', entry.signature, signature, {
+      actual: session.revision,
+      present: Boolean(document),
+    })
+    return document && entry.signature === signature
   })
 }
 export function pdfExportRecord(snapshot, outcome) {

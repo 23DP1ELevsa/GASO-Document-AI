@@ -1,5 +1,6 @@
 import { createExportSnapshot, exportSignature, PdfError } from './model.js'
 import { loadDraft } from '../scanning/draftRepository.js'
+import { logPdfSignature, pdfDiagnostic, pdfDiagnosticsEnabled } from './diagnostics.js'
 
 export async function prepareExport(controller, documentId, options, load = loadDraft) {
   if (controller.busy.value || !controller.active.value) throw new PdfError('busy')
@@ -23,6 +24,20 @@ export async function prepareExport(controller, documentId, options, load = load
 export async function verifyExport(controller, snapshot, load = loadDraft) {
   const current = controller.active.value
   const document = current?.documents.find((item) => item.id === snapshot.documentId)
+  if (pdfDiagnosticsEnabled) {
+    logPdfSignature(
+      'scan.verify.live',
+      snapshot.signature,
+      document && exportSignature(current, document),
+      {
+        expected: snapshot.revision,
+        actual: current?.revision,
+        sameSession: current?.id === snapshot.sessionId,
+        dirty: controller.dirty.value,
+        present: Boolean(document),
+      },
+    )
+  }
   if (
     !current ||
     controller.dirty.value ||
@@ -34,6 +49,18 @@ export async function verifyExport(controller, snapshot, load = loadDraft) {
     throw new PdfError('sourceChanged')
   const saved = await load(snapshot.sessionId)
   const stored = saved.documents.find((item) => item.id === snapshot.documentId)
+  if (pdfDiagnosticsEnabled) {
+    logPdfSignature(
+      'scan.verify.disk',
+      snapshot.signature,
+      stored && exportSignature(saved, stored),
+      {
+        expected: snapshot.revision,
+        actual: saved.revision,
+        present: Boolean(stored),
+      },
+    )
+  }
   if (
     saved.revision !== snapshot.revision ||
     !stored ||
@@ -41,6 +68,8 @@ export async function verifyExport(controller, snapshot, load = loadDraft) {
   )
     throw new PdfError('sourceChanged')
   // Recheck the live state after the IndexedDB await as well.
-  if (controller.active.value !== current || controller.dirty.value)
+  if (controller.active.value !== current || controller.dirty.value) {
+    pdfDiagnostic('scan.verify.changed', { dirty: controller.dirty.value })
     throw new PdfError('sourceChanged')
+  }
 }

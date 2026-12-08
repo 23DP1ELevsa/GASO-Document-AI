@@ -5,6 +5,11 @@ import { usePdfDelivery } from '../composables/usePdfDelivery.js'
 import { isNativePdf } from '../features/pdf/fileDelivery.js'
 import { errorMessage } from '../features/apiErrors.js'
 import { notifyFeedback } from '../composables/useNotifications.js'
+import {
+  pdfDiagnostic,
+  pdfDeliveryMetrics,
+  pdfDiagnosticFailure,
+} from '../features/pdf/diagnostics.js'
 import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
@@ -34,9 +39,16 @@ async function deliver(kind) {
   recording.value = Boolean(record)
   try {
     const result = await run(kind, props.blob, props.filename, props.verify)
+    if (kind === 'save') {
+      pdfDiagnostic('actions.delivery.return', {
+        ...pdfDeliveryMetrics(result),
+        ready: Boolean(record),
+      })
+    }
     if (result?.code === 'noViewer') preview.value = true
     if (record) await record(result)
   } catch (reason) {
+    pdfDiagnosticFailure('actions.record.failed', reason)
     historyError.value = errorMessage(
       reason,
       'storage',

@@ -1,7 +1,7 @@
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor } from '@capacitor/core'
 import { PDF_LIMITS, PdfError } from './model.js'
+import { PdfFiles, pdfDiagnostic, pdfDeliveryMetrics } from './diagnostics.js'
 
-const PdfFiles = registerPlugin('PdfFiles')
 const MIME = 'application/pdf'
 const CHUNK_BYTES = 512 * 1024
 const URL_LIFETIME = 60_000
@@ -51,10 +51,13 @@ async function deliverNative(action, blob, filename) {
       const data = await base64(blob.slice(offset, offset + CHUNK_BYTES))
       await PdfFiles.stage({ ...target, offset, data })
     }
+    if (action === 'save') pdfDiagnostic('delivery.dispatch')
     const result = await PdfFiles[action](target)
+    if (action === 'save') pdfDiagnostic('delivery.result', pdfDeliveryMetrics(result))
     handedOff = result.status === 'opened' || result.status === 'shared'
     return result
   } catch (reason) {
+    if (action === 'save') pdfDiagnostic('delivery.failed')
     const code = ['busy', 'noViewer', 'noShare'].includes(reason.code) ? reason.code : 'file'
     throw new PdfError(code)
   } finally {
