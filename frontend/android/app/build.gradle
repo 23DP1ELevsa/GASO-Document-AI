@@ -17,11 +17,6 @@ android {
         }
     }
     buildTypes {
-        pdfDiagnostic {
-            initWith debug
-            applicationIdSuffix ".pdfdiag"
-            matchingFallbacks = ['debug']
-        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

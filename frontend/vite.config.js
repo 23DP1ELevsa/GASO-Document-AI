@@ -45,13 +45,8 @@ export default defineConfig(({ mode }) => ({
   base: './',
   ...(mode === 'android-production' && {
     envPrefix: [],
+    define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(productionApiOrigin(mode)) },
   }),
-  define: {
-    __GASO_PDF_DIAGNOSTICS__: process.env.GASO_PDF_DIAGNOSTICS === '1',
-    ...(mode === 'android-production' && {
-      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(productionApiOrigin(mode)),
-    }),
-  },
   plugins: [
     vue(),
     mode === 'android-production' && {

@@ -14,12 +14,11 @@ import {
   updateCollection,
   removeCollectionDocument,
   deleteCollection,
-  saveCollectionExports,
 } from '../features/documents/collections.js'
 import { readImageRecord } from '../features/scanning/draftRepository.js'
 import { createPdfService } from '../features/pdf/pdfService.js'
 import { collectionSnapshot } from '../features/pdf/collectionSnapshot.js'
-import { pdfExportRecord } from '../features/documents/workflow.js'
+import { pdfExportSource } from '../features/pdf/exportHistory.js'
 import BlobImage from '../components/BlobImage.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeading from '../components/PageHeading.vue'
@@ -81,19 +80,9 @@ async function checkPdfSource() {
   if (revision !== preparedPdf.value?.revision)
     throw new Error('Komplekts ir mainīts. Izveidojiet PDF atkārtoti.')
 }
-async function recordPdfSave(outcome) {
+function recordPdfSave({ revision, updatedAt }) {
   const prepared = preparedPdf.value
   if (!prepared) return
-  const entries = prepared.documents
-    .map((document) => pdfExportRecord({ ...document, metadata: prepared.metadata }, outcome))
-    .filter(Boolean)
-  if (!entries.length) return
-  const { revision, updatedAt } = await saveCollectionExports(
-    prepared.id,
-    prepared.revision,
-    entries,
-  )
-  if (preparedPdf.value !== prepared) return
   preparedPdf.value = { ...prepared, revision }
   current.value = { ...current.value, revision, updatedAt }
 }
@@ -374,7 +363,8 @@ onUnmounted(() => {
         :blob="pdfBlob"
         :filename="filename"
         :verify="checkPdfSource"
-        :record-save="recordPdfSave"
+        :export-source="pdfExportSource(preparedPdf, preparedPdf.id)"
+        @recorded="recordPdfSave"
         @busy="delivering = $event"
       />
       <v-btn color="error" variant="text" :disabled="busy" @click="discard">Dzēst komplektu</v-btn>

@@ -5,7 +5,6 @@ import { listCollections, loadCollection } from './collections.js'
 import { collectionDocumentExport, currentExports } from './workflow.js'
 import { exportSignature } from '../pdf/model.js'
 import { documentPages, isConfirmationCurrent, unassignedPages } from './model.js'
-import { pdfDiagnostic, pdfDiagnosticFailure, pdfDiagnosticsEnabled } from '../pdf/diagnostics.js'
 
 export function useDocumentList() {
   const { drafts, loading: loadingDrafts, error: draftError, refresh } = useDraftList()
@@ -78,17 +77,10 @@ export function useDocumentList() {
         }
         if (!active) return
         items.value = [...records.values()].sort((a, b) => b.updatedAt - a.updatedAt)
-        if (pdfDiagnosticsEnabled) {
-          pdfDiagnostic('list.ready', {
-            total: items.value.length,
-            count: items.value.filter((item) => item.exported || item.pdfVersion).length,
-          })
-        }
         partial.value = sessions.filter(
           (session) => !session.documents.length || unassignedPages(session).length,
         )
       } catch (reason) {
-        pdfDiagnosticFailure('list.failed', reason)
         if (active) error.value = errorCode(reason)
       } finally {
         if (active) loading.value = false

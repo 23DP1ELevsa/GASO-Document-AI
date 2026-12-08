@@ -10,7 +10,6 @@ import { analysisPayload, requestAiAnalysis, attachAiAnalysis } from '../documen
 import { navigationState, asSingleDocument, groupAtBoundaries } from '../documents/workflow.js'
 import { storageEvents } from '../storage/queue.js'
 import { accountEvents, accountKey } from '../auth/scope.js'
-import { pdfDiagnostic, pdfDiagnosticFailure } from '../pdf/diagnostics.js'
 import {
   announceDraftsChanged as announce,
   hasUnsavedChanges,
@@ -33,6 +32,25 @@ storageEvents.addEventListener('restored', ({ detail }) => {
   active.value = null
   if (detail.deleted) remember(null)
   announce()
+})
+storageEvents.addEventListener('pdf-export', ({ detail: { kind, saved, previousRevision } }) => {
+  const current = active.value
+  if (kind !== 'sessions' || current?.id !== saved.id) return
+  if (current.revision === previousRevision) {
+    // The transaction changed only export history. Keep pending editor changes and navigation.
+    active.value = {
+      ...current,
+      workflow: { ...current.workflow, exports: saved.workflow.exports },
+      revision: saved.revision,
+    }
+  } else if (!dirty.value && !busy.value) {
+    void repository
+      .loadDraft(saved.id)
+      .then((session) => {
+        if (current === active.value && !dirty.value && !busy.value) active.value = session
+      })
+      .catch(() => {})
+  }
 })
 function remember(id) {
   try {
@@ -218,28 +236,6 @@ export function useScanSession() {
       busy.value = false
     }
   }
-  async function recordExport(snapshot, entry) {
-    pdfDiagnostic('record.start', { expected: snapshot.revision })
-    const metadata = await repository.saveDraftExport(snapshot, entry).catch((reason) => {
-      pdfDiagnosticFailure('record.failed', reason)
-      throw reason
-    })
-    const current = active.value
-    if (current?.id === snapshot.sessionId && current.revision === snapshot.revision) {
-      // Keep any in-memory edits and merge the persisted export into their workflow.
-      active.value = {
-        ...current,
-        workflow: { ...current.workflow, exports: metadata.workflow.exports },
-        revision: metadata.revision,
-      }
-    }
-    announce()
-    pdfDiagnostic('record.finish', {
-      actual: metadata.revision,
-      sameSession: current?.id === snapshot.sessionId,
-    })
-    return metadata.revision
-  }
   function changeDocuments(action, ...args) {
     if (busy.value || !active.value) throw new ScanError('busy')
     const operation = documents[action]
@@ -321,7 +317,6 @@ export function useScanSession() {
     applyOcr,
     editOcrText,
     save,
-    recordExport,
     discard,
     changeDocuments,
     analyzeDocument,

@@ -343,29 +343,114 @@ test('a server revision conflict leaves the local PDF export visible', async ({
   await expect(page.getByTestId('document-card')).toContainText('PDF sagatavots')
 })
 
-test('Android save cancellation leaves PDF empty and a successful save persists the provider filename', async ({
-  page,
-}) => {
-  await fixture(page, 'Jaunāka melnraksta versija')
+async function mockAndroidPdf(page) {
   await page.addInitScript(() => {
     window.CapacitorCustomPlatform = { name: 'android' }
     window.Capacitor = {
       PluginHeaders: [
         {
           name: 'PdfFiles',
-          methods: ['stage', 'save', 'discard'].map((name) => ({ name, rtype: 'promise' })),
+          methods: ['stage', 'save', 'discard', 'getSaveResult', 'ackSaveResult'].map((name) => ({
+            name,
+            rtype: 'promise',
+          })),
         },
       ],
-      async nativePromise(plugin, method) {
-        if (plugin === 'PdfFiles' && method === 'save') {
-          return sessionStorage.getItem('test:android-save')
-            ? { status: 'saved', name: 'No Android dokumentiem.pdf' }
-            : { status: 'cancelled' }
+      async nativePromise(plugin, method, { id } = {}) {
+        if (plugin !== 'PdfFiles') return {}
+        const key = 'test:receipt:' + id
+        if (method === 'getSaveResult') return JSON.parse(sessionStorage.getItem(key) || '{}')
+        if (method === 'ackSaveResult') sessionStorage.removeItem(key)
+        if (method !== 'save') return {}
+        const mode = sessionStorage.getItem('test:android-save')
+        const outcome = mode
+          ? { status: 'saved', name: 'No Android dokumentiem.pdf', downloadedAt: Date.now() }
+          : { status: 'cancelled' }
+        sessionStorage.setItem(key, JSON.stringify(outcome))
+        if (mode === 'restart') {
+          sessionStorage.setItem('test:receipt-id', id)
+          return new Promise(() => {})
         }
-        return {}
+        return outcome
       },
     }
   })
+}
+
+for (const changed of [false, true]) {
+  test(`recovery of an Android save after a WebView restart ${changed ? 'rejects changed source content' : 'merges into the newer draft revision'}`, async ({
+    page,
+  }) => {
+    await fixture(page)
+    await mockAndroidPdf(page)
+    await page.goto(savedDocument)
+    await page.evaluate(() => sessionStorage.setItem('test:android-save', 'restart'))
+    await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()
+    await page.getByRole('button', { name: 'Saglabāt PDF', exact: true }).click()
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('test:receipt-id')))
+      .toBeTruthy()
+    await page.evaluate(
+      (changed) =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('gaso-document-ai:account:000000000000000000000001')
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => {
+            const db = open.result
+            const tx = db.transaction('drafts', 'readwrite')
+            const drafts = tx.objectStore('drafts')
+            drafts.get('storage-session').onsuccess = ({ target }) => {
+              const draft = target.result
+              draft.revision++
+              draft.workflow.step = 3
+              if (changed) draft.documents[0].values.document_title = 'Labots pēc PDF izveides'
+              drafts.put(draft)
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onabort = () => reject(tx.error)
+          }
+        }),
+      changed,
+    )
+    await page.reload()
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Boolean(
+            sessionStorage.getItem('test:receipt:' + sessionStorage.getItem('test:receipt-id')),
+          ),
+        ),
+      )
+      .toBe(false)
+    const [stored] = await records(page, 'drafts')
+    expect(stored.workflow.step).toBe(3)
+    expect(stored.revision).toBe(changed ? 5 : 6)
+    if (changed) expect(stored.workflow.exports).toBeUndefined()
+    else
+      expect(stored.workflow.exports).toEqual([
+        expect.objectContaining({
+          documentId: 'storage-doc',
+          filename: 'No Android dokumentiem.pdf',
+        }),
+      ])
+    await page.goto(documents)
+    await page.getByRole('button', { name: 'PDF', exact: true }).click()
+    await expect(page.getByTestId('document-card')).toHaveCount(changed ? 0 : 1)
+    await page.reload()
+    await page.getByRole('button', { name: 'PDF', exact: true }).click()
+    await expect(page.getByTestId('document-card')).toHaveCount(changed ? 0 : 1)
+    expect((await records(page, 'drafts'))[0].revision).toBe(stored.revision)
+  })
+}
+
+test('Android save cancellation leaves PDF empty and a successful save persists the provider filename', async ({
+  page,
+}) => {
+  await fixture(page, 'Jaunāka melnraksta versija')
+  await mockAndroidPdf(page)
   const openActions = async () => {
     await page.goto(collectionDocument)
     await page.getByRole('button', { name: 'Izveidot PDF', exact: true }).click()

@@ -16,29 +16,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         restoringUpdate = savedInstanceState != null;
-        PdfDiagnostics.nativeEvent(this, "activity.create restored=" + restoringUpdate);
         registerPlugin(PdfFilesPlugin.class);
         registerPlugin(SecureSessionPlugin.class);
         registerPlugin(AndroidUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        PdfDiagnostics.nativeEvent(this, "activity.resume");
-    }
-
-    @Override
-    public void onStop() {
-        PdfDiagnostics.nativeEvent(this, "activity.stop");
-        super.onStop();
-    }
-
-    @Override
-    public void onDestroy() {
-        PdfDiagnostics.nativeEvent(this, "activity.destroy finishing=" + isFinishing());
-        super.onDestroy();
     }
 
     boolean isRestoringUpdate() {

@@ -3,8 +3,6 @@ import { newId } from '../scanning/id.js'
 import { isConfirmationCurrent, documentPages } from './model.js'
 import { SYNC_STORE, queueChange } from '../storage/queue.js'
 import { currentExports } from './workflow.js'
-import { announceDraftsChanged } from '../scanning/scanActivity.js'
-import { PdfError } from '../pdf/model.js'
 
 const stores = ['collections', 'savedDocuments', 'drafts', 'pages', 'images', SYNC_STORE]
 // All mutations run in one IDB transaction. Images are immutable while referenced by a saved document.
@@ -159,36 +157,6 @@ export function loadCollection(id) {
       })
     }
   })
-}
-export async function saveCollectionExports(id, revision, entries) {
-  const saved = await transaction(['collections', SYNC_STORE], 'readwrite', (tx, result, fail) => {
-    const collections = tx.objectStore('collections')
-    collections.get(id).onsuccess = ({ target }) => {
-      const collection = target.result
-      if (
-        collection?.revision !== revision ||
-        entries.some((entry) => !collection.documentIds.includes(entry.documentId))
-      ) {
-        fail(new PdfError('sourceChanged'))
-        return
-      }
-      const exportedIds = new Set(entries.map((entry) => entry.documentId))
-      const previous = (collection.pdfExports || []).filter(
-        (entry) => !exportedIds.has(entry.documentId),
-      )
-      const next = {
-        ...collection,
-        pdfExports: [...previous, ...entries],
-        revision: collection.revision + 1,
-        updatedAt: Date.now(),
-      }
-      collections.put(next)
-      queueChange(tx, 'collections', id)
-      result(next)
-    }
-  })
-  announceDraftsChanged()
-  return saved
 }
 // Collect only records with no remaining draft aliases or collection references.
 export async function removeCollectionDocument(collection, id) {

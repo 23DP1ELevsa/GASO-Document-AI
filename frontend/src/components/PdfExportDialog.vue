@@ -26,12 +26,7 @@ import { ScanError, errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
 import { notifyFeedback } from '../composables/useNotifications.js'
 import { errorMessage } from '../features/apiErrors.js'
-import { pdfExportRecord } from '../features/documents/workflow.js'
-import {
-  pdfDiagnostic,
-  pdfDeliveryMetrics,
-  pdfDiagnosticFailure,
-} from '../features/pdf/diagnostics.js'
+import { pdfExportSource } from '../features/pdf/exportHistory.js'
 
 const props = defineProps({
   controller: Object,
@@ -114,7 +109,6 @@ async function generate() {
     const prepared = await prepareExport(props.controller, props.documentId, { ...options.value })
     if (disposed || token !== generation) return
     snapshot.value = prepared
-    pdfDiagnostic('scan.prepared', { actual: prepared.revision })
     const generated = await service.generate(prepared, (value) => {
       progress.value = value
     })
@@ -140,7 +134,7 @@ async function deliver(kind) {
   let stale = false
   if (kind === 'save') recording.value = true
   try {
-    const outcome = await run(kind, blob.value, prepared.metadata.filename, async () => {
+    const verify = async () => {
       try {
         await verifyExport(props.controller, prepared)
         if (disposed || snapshot.value !== prepared)
@@ -149,10 +143,14 @@ async function deliver(kind) {
         stale = true
         throw reason
       }
-    })
-    if (kind === 'save') {
-      pdfDiagnostic('scan.delivery.return', { ...pdfDeliveryMetrics(outcome), disposed })
     }
+    const outcome = await run(
+      kind,
+      blob.value,
+      prepared.metadata.filename,
+      verify,
+      pdfExportSource(prepared),
+    )
     if (stale) {
       error.value = deliveryError.value
       result.value = blob.value = snapshot.value = null
@@ -161,16 +159,13 @@ async function deliver(kind) {
     }
     if (disposed || !outcome) return
     if (outcome.code === 'noViewer') preview.value = true
-    const entry = kind === 'save' && pdfExportRecord(prepared, outcome)
-    if (!entry) return
-    downloadedName.value = entry.filename
+    if (kind !== 'save' || !['saved', 'requested'].includes(outcome.status)) return
+    downloadedName.value = outcome.name || prepared.metadata.filename
     completionMessage.value = deliveryStatus(outcome.status)
     completed.value = true
-    const revision = await props.controller.recordExport(prepared, entry)
-    snapshot.value = { ...prepared, revision }
-    await verifyExport(props.controller, snapshot.value)
+    if (outcome.historyError) throw outcome.historyError
+    if (outcome.recorded) snapshot.value = { ...prepared, revision: outcome.recorded.revision }
   } catch (reason) {
-    pdfDiagnosticFailure('scan.record.failed', reason)
     clearResult()
     historyError.value = 'Dokumenta eksporta statusu neizdevās saglabāt. ' + message(reason)
   } finally {
@@ -195,7 +190,6 @@ onMounted(() => {
   if (props.autoPreview && canGenerate.value) generate()
 })
 onScopeDispose(() => {
-  if (recording.value) pdfDiagnostic('scan.disposed', { ready: Boolean(snapshot.value) })
   disposed = true
   generation++
   service.dispose()

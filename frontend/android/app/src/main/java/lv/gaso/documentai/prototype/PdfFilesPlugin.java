@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
@@ -25,6 +27,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONException;
 
 @CapacitorPlugin(name = "PdfFiles")
 public class PdfFilesPlugin extends Plugin {
@@ -32,6 +35,8 @@ public class PdfFilesPlugin extends Plugin {
     private static final int CHUNK_BYTES = 512 * 1024;
     private static final int MAX_BYTES = 80 * 1024 * 1024;
     private static final long CACHE_LIFETIME = TimeUnit.HOURS.toMillis(24);
+    private static final String SAVE_RESULTS = "pdf-save-results";
+    private static final String DELIVERY_ID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
     private boolean saving;
 
     @Override
@@ -46,7 +51,7 @@ public class PdfFilesPlugin extends Plugin {
     private File fileFor(PluginCall call) throws IOException {
         String id = call.getString("id", "");
         String name = call.getString("name", "");
-        if (!id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}") ||
+        if (!id.matches(DELIVERY_ID) ||
             !name.matches("[\\p{L}\\p{M}\\p{N}._-]+\\.pdf") ||
             name.getBytes(StandardCharsets.UTF_8).length > 220) {
             throw new IOException("Invalid PDF path");
@@ -101,7 +106,6 @@ public class PdfFilesPlugin extends Plugin {
     @PluginMethod
     public void save(PluginCall call) {
         if (saving) {
-            PdfDiagnostics.nativeEvent(getContext(), "native.save.busy");
             call.reject("A PDF picker is already open", "busy");
             return;
         }
@@ -112,11 +116,9 @@ public class PdfFilesPlugin extends Plugin {
                 .setType(MIME)
                 .putExtra(Intent.EXTRA_TITLE, file.getName());
             saving = true;
-            PdfDiagnostics.nativeEvent(getContext(), "native.picker.launch");
             startActivityForResult(call, picker, "documentCreated");
         } catch (IOException | ActivityNotFoundException | SecurityException error) {
             saving = false;
-            PdfDiagnostics.nativeEvent(getContext(), "native.picker.launch.failed");
             call.reject("Cannot create PDF", "file");
         }
     }
@@ -125,44 +127,60 @@ public class PdfFilesPlugin extends Plugin {
     private void documentCreated(PluginCall call, ActivityResult result) {
         execute(() -> {
             try {
-                boolean cancelled = result.getResultCode() == Activity.RESULT_CANCELED;
-                boolean ok = result.getResultCode() == Activity.RESULT_OK;
-                if (PdfDiagnostics.enabled(getContext())) {
-                    Uri resultUri = result.getData() == null ? null : result.getData().getData();
-                    PdfDiagnostics.nativeEvent(getContext(), "native.picker.result ok=" + ok +
-                        " cancelled=" + cancelled + " contentUri=" +
-                        (resultUri != null && ContentResolver.SCHEME_CONTENT.equals(resultUri.getScheme())) +
-                        " hasCall=" + (call != null) + " restoredCall=" +
-                        (call != null && PluginCall.CALLBACK_ID_DANGLING.equals(call.getCallbackId())));
-                }
                 if (call == null) return;
-                if (cancelled) {
-                    resolve(call, "cancelled");
+                if (result.getResultCode() == Activity.RESULT_CANCELED) {
+                    call.resolve(saveResult(call, "cancelled", null));
                     return;
                 }
                 Uri uri = result.getData() == null ? null : result.getData().getData();
-                if (!ok || uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                if (result.getResultCode() != Activity.RESULT_OK || uri == null ||
+                    !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
                     throw new IOException("Missing document URI");
                 }
                 writeDocument(stagedPdf(call), uri);
-                JSObject saved = new JSObject();
-                saved.put("status", "saved");
-                String name = displayName(uri);
-                if (name != null) saved.put("name", name);
-                PdfDiagnostics.nativeEvent(getContext(), "native.write.saved hasName=" + (name != null));
-                call.resolve(saved);
+                call.resolve(saveResult(call, "saved", displayName(uri)));
             } catch (IOException | RuntimeException error) {
-                PdfDiagnostics.nativeEvent(getContext(), "native.write.failed");
-                if (call != null) call.reject("Cannot write PDF", "file");
+                if (call != null) {
+                    saveResult(call, "error", null);
+                    call.reject("Cannot write PDF", "file");
+                }
             } finally {
                 saving = false;
             }
         });
     }
 
+    private SharedPreferences saveResults() {
+        return getContext().getSharedPreferences(SAVE_RESULTS, Context.MODE_PRIVATE);
+    }
+
+    private JSObject saveResult(PluginCall call, String status, String name) {
+        String id = call.getString("id", "");
+        JSObject result = new JSObject();
+        result.put("id", id);
+        result.put("status", status);
+        result.put("downloadedAt", System.currentTimeMillis());
+        if (name != null) result.put("name", name);
+        // The WebView may be recreated or waiting for the account to be restored.
+        if (id.matches(DELIVERY_ID)) saveResults().edit().putString(id, result.toString()).commit();
+        return result;
+    }
+
     @PluginMethod
-    public void diagnostic(PluginCall call) {
-        PdfDiagnostics.webEvent(getContext(), call);
+    public void getSaveResult(PluginCall call) {
+        String id = call.getString("id", "");
+        try {
+            String saved = id.matches(DELIVERY_ID) ? saveResults().getString(id, null) : null;
+            call.resolve(saved == null ? new JSObject() : new JSObject(saved));
+        } catch (JSONException error) {
+            call.reject("Invalid PDF save result", "file");
+        }
+    }
+
+    @PluginMethod
+    public void ackSaveResult(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id.matches(DELIVERY_ID)) saveResults().edit().remove(id).apply();
         call.resolve();
     }
 

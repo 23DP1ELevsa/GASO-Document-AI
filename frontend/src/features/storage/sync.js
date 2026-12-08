@@ -4,7 +4,6 @@ import { errorMessage } from '../apiErrors.js'
 import { syncEntries } from './storageStatus.js'
 import { newId } from '../scanning/id.js'
 import { accountEvents, accountKey, accountScope } from '../auth/scope.js'
-import { pdfDiagnostic } from '../pdf/diagnostics.js'
 import {
   checkImage,
   lookupImages,
@@ -206,12 +205,6 @@ function published(documents) {
 async function recordError(entry, error, signal) {
   if (entry) {
     const conflict = error.status === 409
-    pdfDiagnostic('sync.failed', {
-      collection: entry.kind === 'collections',
-      expected: entry.base,
-      conflict,
-      aborted: signal.aborted,
-    })
     await editEntry(entry.id, (current) =>
       current?.mutationId === entry.mutationId
         ? {
@@ -253,15 +246,6 @@ async function publish({ entry, payload, documents }, signal) {
       : null,
   )
   if (!flight) return
-  const metrics = {
-    collection: entry.kind === 'collections',
-    count: payload?.metadata.workflow?.exports?.length ?? payload?.metadata.pdfExports?.length ?? 0,
-  }
-  pdfDiagnostic('sync.publish', {
-    ...metrics,
-    expected: flight.base,
-    actual: payload?.metadata.revision,
-  })
   let result
   let revision = flight.base + 1
   try {
@@ -278,7 +262,6 @@ async function publish({ entry, payload, documents }, signal) {
   if (result.mutationId !== flight.mutationId || result.revision !== revision)
     throw new StorageError('storage_integrity_error')
   await acknowledge(entry, result.mutationId, result.revision)
-  pdfDiagnostic('sync.ack', { ...metrics, actual: result.revision })
   published(documents)
 }
 
@@ -494,11 +477,6 @@ export function restoreFromServer() {
             (previous.entry?.base || 0) !== remote.revision &&
             (previous.root || previous.entry?.base)
           ) {
-            pdfDiagnostic('sync.restore.conflict', {
-              collection: kind === 'collections',
-              expected: previous.entry?.base || 0,
-              actual: remote.revision,
-            })
             const next = {
               id: syncKey(kind, remote.id),
               kind,

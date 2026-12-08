@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { PDF_LIMITS, PdfError } from './model.js'
-import { PdfFiles, pdfDiagnostic, pdfDeliveryMetrics } from './diagnostics.js'
+import { PdfFiles } from './nativeFiles.js'
 
 const MIME = 'application/pdf'
 const CHUNK_BYTES = 512 * 1024
@@ -41,7 +41,7 @@ function base64(blob) {
 }
 
 let nativeBusy = false
-async function deliverNative(action, blob, filename) {
+async function deliverNative(action, blob, filename, beforeSave) {
   if (nativeBusy) throw new PdfError('busy')
   const target = { id: crypto.randomUUID(), name: nativePdfName(filename), size: blob.size }
   nativeBusy = true
@@ -51,13 +51,11 @@ async function deliverNative(action, blob, filename) {
       const data = await base64(blob.slice(offset, offset + CHUNK_BYTES))
       await PdfFiles.stage({ ...target, offset, data })
     }
-    if (action === 'save') pdfDiagnostic('delivery.dispatch')
+    if (action === 'save' && beforeSave) await beforeSave(target.id)
     const result = await PdfFiles[action](target)
-    if (action === 'save') pdfDiagnostic('delivery.result', pdfDeliveryMetrics(result))
     handedOff = result.status === 'opened' || result.status === 'shared'
     return result
   } catch (reason) {
-    if (action === 'save') pdfDiagnostic('delivery.failed')
     const code = ['busy', 'noViewer', 'noShare'].includes(reason.code) ? reason.code : 'file'
     throw new PdfError(code)
   } finally {
@@ -96,7 +94,7 @@ function deliverBrowser(action, blob, name, tab) {
 }
 
 // The caller publishes a prepared PDF only after validatePdf succeeds.
-export async function deliverPdf(action, blob, filename, verify) {
+export async function deliverPdf(action, blob, filename, verify, beforeSave) {
   let tab
   if (!isNativePdf && action === 'open') {
     tab = window.open('about:blank', '_blank')
@@ -106,7 +104,7 @@ export async function deliverPdf(action, blob, filename, verify) {
   try {
     if (verify) await verify()
     return isNativePdf
-      ? await deliverNative(action, blob, filename)
+      ? await deliverNative(action, blob, filename, beforeSave)
       : await deliverBrowser(action, blob, filename, tab)
   } catch (reason) {
     tab?.close()

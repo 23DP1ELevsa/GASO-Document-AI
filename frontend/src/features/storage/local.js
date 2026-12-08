@@ -1,6 +1,5 @@
 import { newId } from '../scanning/id.js'
 import { migrateGrouping } from '../documents/model.js'
-import { pdfDiagnostic } from '../pdf/diagnostics.js'
 import {
   DATA_STORES,
   transaction,
@@ -301,14 +300,6 @@ export async function putRestored(kind, remote, hydrated, previous) {
     }
   })
   if (changed) {
-    pdfDiagnostic('sync.restore.applied', {
-      collection: kind === 'collections',
-      expected: revision,
-      before: previous.root?.workflow?.exports?.length ?? previous.root?.pdfExports?.length ?? 0,
-      after:
-        hydrated?.metadata.workflow?.exports?.length ?? hydrated?.metadata.pdfExports?.length ?? 0,
-      deleted,
-    })
     if (previous.root) await collectUnusedImages().catch(() => {})
     storageEvents.dispatchEvent(new CustomEvent('restored', { detail: { kind, id, deleted } }))
   }

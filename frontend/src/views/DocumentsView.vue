@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import DraftCard from '../components/DraftCard.vue'
 import DocumentCard from '../components/DocumentCard.vue'
@@ -12,7 +12,6 @@ import { useScanSession } from '../features/scanning/useScanSession.js'
 import { errorCode } from '../features/scanning/errors.js'
 import { t } from '../locales'
 import { notifyFeedback } from '../composables/useNotifications.js'
-import { pdfDiagnostic, pdfDiagnosticsEnabled } from '../features/pdf/diagnostics.js'
 const router = useRouter(),
   scanner = useScanSession()
 const { loadingDrafts, error, draftError, refresh, items, partial, loading } = useDocumentList()
@@ -47,16 +46,6 @@ const filtered = computed(() =>
         ].some(matches),
     ),
 )
-if (pdfDiagnosticsEnabled) {
-  watch([filter, filtered, loading, loadingDrafts], () => {
-    if (filter.value === 'pdf' && !loading.value && !loadingDrafts.value) {
-      pdfDiagnostic('list.pdfFilter', {
-        count: filtered.value.length,
-        search: Boolean(search.value),
-      })
-    }
-  })
-}
 const draftMatches = computed(() =>
   filter.value === 'pdf'
     ? []
